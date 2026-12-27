@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { demoVenues, preset } from '../src/data/demo'
 import { demoPlan, explain } from '../src/engine'
-import { navUrl, renderReport, type ReportData } from '../src/report/template'
+import { directionsUrl, navUrl, renderReport, type ReportData } from '../src/report/template'
 
 function fixture(): ReportData {
   const members = structuredClone(preset)
@@ -70,7 +70,25 @@ describe('离线聚会方案书', () => {
     })
     expect(html).toContain('附近暂未找到')
     expect(html).not.toMatch(/扫街榜|示例券|演示沙盘|<article>/)
-    expect(html.match(/href=/g)).toHaveLength(1)
+    expect(html.match(/href="https:\/\/uri.amap.com\/marker/g)).toHaveLength(1)
+    expect(html.match(/href="https:\/\/uri.amap.com\/navigation/g)).toHaveLength(4)
+    expect(html).not.toContain('from=')
+  })
+
+  it('成员路线保留出行方式，报告让手机自行定位', () => {
+    const { candidate, members } = fixture()
+    for (const [mode, expected] of [
+      ['transit', 'bus'],
+      ['walking', 'walk'],
+      ['riding', 'ride'],
+      ['driving', 'car'],
+    ] as const) {
+      const url = new URL(directionsUrl(candidate, mode))
+      expect(url.searchParams.get('mode')).toBe(expected)
+      expect(url.searchParams.has('from')).toBe(false)
+      const local = new URL(directionsUrl(candidate, mode, members[0].origin))
+      expect(local.searchParams.get('from')).toContain(members[0].origin.point.join(','))
+    }
   })
 
   it('高德链接保留经纬度顺序，编码特殊字符，拒绝无效坐标', () => {

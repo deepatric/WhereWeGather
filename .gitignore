@@ -4,6 +4,7 @@ dist
 .env*
 *.log
 .screens
+WhereWeGather-Demo.mp4
 test-results
 playwright-report
 .vscode

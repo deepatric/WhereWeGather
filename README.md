@@ -2,6 +2,8 @@
 
 [直接体验](https://deepatric.github.io/WhereWeGather/)　·　[南京四人局示例方案书](https://deepatric.github.io/WhereWeGather/nanjing.html)　·　[手机布局](docs/mobile.png)
 
+<img src="docs/experience.png" width="132" align="right" alt="扫码在手机体验在哪聚" />
+
 四个朋友从仙林大学城、鼓楼、河西、夫子庙出发，哪一站见面对大家最公平？在哪聚把 2 至 6 个人的耗时、换乘、偏好和周边场地放在同一张图上，帮助组织者比较方案。确定集合点后，朋友可以从群聊里的链接或离线 HTML 查看自己的通勤时间，并在高德地图打开目的地。
 
 ![在哪聚南京四人局桌面演示](docs/desktop.png)
@@ -58,6 +60,7 @@ node scripts/provider-smoke.mjs
 | [地理编码与逆编码](https://lbs.amap.com/api/javascript-api-v2/guide/services/geocoder) | [amap.ts](src/services/amap.ts) | Geocoder 解析文本地址和地图点击坐标 |
 | [路径规划](https://lbs.amap.com/api/javascript-api-v2/tutorails/car-dir) | [amapRoutes.ts](src/services/amapRoutes.ts) | Transfer、Driving、Riding、Walking，规范化时长、距离、轨迹和上车次数 |
 | [URI 单点标注](https://lbs.amap.com/api/uri-api/guide/mobile-web/point/) | [template.ts](src/report/template.ts) | 集合点和场地链接使用 GCJ-02 坐标与 callnative=1，交由高德打开地点并继续导航 |
+| [URI 路径规划](https://lbs.amap.com/api/uri-api/guide/travel/route) | [template.ts](src/report/template.ts) | 通勤明细可从该成员的起点规划路线。手机打开报告时点击出行方式，由高德从当前位置规划路线，不在报告内写入出发坐标 |
 
 点击「API 设置」，填写[高德控制台](https://console.amap.com/dev/key/app)的 Web 端 JS API Key、配套 Security JS Code 和同城名称。保存后尝试实时计算。非南京城市需要先填写当地出发地点。域名白名单应包括实际测试域名。无有效配置时仍能使用南京演示；实时模式计算失败时界面提示原因，不把模拟时间混入真实候选。高德 SDK 为单例，修改已经加载的 Key 会刷新页面。
 

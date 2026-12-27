@@ -44,6 +44,25 @@ export function navUrl(place: Place): string {
   return `https://uri.amap.com/marker?position=${x},${y}&${query}`
 }
 
+// Mobile AMap can resolve the viewer's current location if "from" is omitted.
+export function directionsUrl(place: Place, mode: Mode, origin?: Place): string {
+  const travel = { transit: 'bus', driving: 'car', walking: 'walk', riding: 'ride' }
+  const point = (p: Place) => {
+    if (!p.point.every(Number.isFinite) || Math.abs(p.point[0]) > 180 || Math.abs(p.point[1]) > 90)
+      throw new Error('地点坐标无效')
+    return p.point.join(',') + ',' + encodeURIComponent(p.name.replaceAll(',', '，'))
+  }
+  const from = origin ? '&from=' + point(origin) : ''
+  return (
+    'https://uri.amap.com/navigation?to=' +
+    point(place) +
+    from +
+    '&mode=' +
+    travel[mode] +
+    '&coordinate=gaode&src=WhereWeGather&callnative=1'
+  )
+}
+
 function navigate(place: Place, label: string): string {
   return `<a href="${escape(navUrl(place))}" target="_blank" rel="noopener noreferrer">${label}
     <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
@@ -71,13 +90,14 @@ function commute({ members, candidate: c }: ReportData): string {
       const r = c.routes[i]
       const color = /^#[0-9a-f]{6}$/i.test(m.color) ? m.color : '#6C46F8'
       const delta = Number((r.minutes - c.mean).toFixed(2))
-      const mode = r.lines?.[0] === '全程步行' ? '步行' : modes[m.mode]
+      const travel = r.lines?.[0] === '全程步行' ? 'walking' : m.mode
+      const mode = modes[travel]
       const change = mode === '公共交通' ? escape(r.transfers) + ' 次' : '—'
       return `<tr style="--tone:${color}">
       <th scope="row"><div class="friend"><span class="face">${escape(m.emoji)}</span>
         <div>${escape(m.name)}<small>${escape(m.origin.name)}</small></div>
       </div></th>
-      <td class="mode">${escape(mode)}${mode === '公共交通' ? '<span class="mobile"> · 换乘 ' + change + '</span>' : ''}</td>
+      <td class="mode"><a href="${escape(directionsUrl(c, travel))}" title="从当前位置前往集合点" target="_blank" rel="noopener noreferrer">${escape(mode)} ↗</a>${mode === '公共交通' ? '<span class="mobile"> · 换乘 ' + change + '</span>' : ''}</td>
       <td class="changes">${change}</td>
       <td class="minutes"><div class="compare">
         <div class="track"><div style="width:${relative(r.minutes)}%"></div><i style="left:${relative(c.mean)}%"></i></div>
@@ -152,7 +172,7 @@ export function renderReport(data: ReportData): string {
         ? '通勤与步行时间为生成时的估算，请在出发前确认路线和场地营业状态。'
         : '演示沙盘的路线、门店、榜单与优惠均为示例。门店坐标为模拟点，优惠不可核销。'
     }</p>
-    <p>可离线查看本页，导航需要联网。转发前请确认伙伴们愿意分享出发地。</p>
+    <p>手机上点击出行方式，可从当前位置规划路线。导航需要联网，转发前请确认伙伴们愿意分享出发地。</p>
   </div>${qr(c)}</footer>
 </main>
 </body>

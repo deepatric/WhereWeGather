@@ -19,7 +19,7 @@ import {
   X,
 } from 'lucide-react'
 import { animate, motion } from 'framer-motion'
-import { navUrl } from '../report/template'
+import { directionsUrl, navUrl } from '../report/template'
 import { modes, scenes } from '../constants'
 import { Avatar } from './Avatar'
 import type { Candidate, Plan, Venue } from '../types'
@@ -315,7 +315,15 @@ export function Commutes({ plan, c, explanation }: { plan: Plan; c: Candidate; e
               </div>
               <small>
                 {r.lines?.join(' → ') || modes[m.mode].name} · {(r.distance / 1000).toFixed(1)} km{' '}
-                {m.mode === 'transit' && ' · 换乘 ' + r.transfers + ' 次'}
+                {m.mode === 'transit' && ' · 换乘 ' + r.transfers + ' 次'}{' '}
+                <a
+                  href={directionsUrl(c, r.lines?.[0] === '全程步行' ? 'walking' : m.mode, m.origin)}
+                  className="text-brand"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  路线 ↗
+                </a>
               </small>
             </div>
           </div>
