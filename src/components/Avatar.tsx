@@ -16,16 +16,13 @@ const files: Record<string, string> = {
   '🐷': 'pig_face',
 }
 export const emojis = Object.keys(files)
+export const faceAsset = (emoji: string) => (files[emoji] ? './emoji/' + files[emoji] + '.png' : undefined)
 export const colors = ['#FF6B6B', '#48A0FF', '#FACC15', '#22C59A', '#FB70BC', '#FF9642']
 export function Face({ emoji }: { emoji: string }) {
   const [fail, setFail] = useState(false)
-  return files[emoji] && !fail ? (
-    <img
-      draggable="false"
-      alt={emoji}
-      src={'./emoji/' + files[emoji] + '.png'}
-      onError={() => setFail(true)}
-    />
+  const src = faceAsset(emoji)
+  return src && !fail ? (
+    <img draggable="false" alt={emoji} src={src} onError={() => setFail(true)} />
   ) : (
     <span>{emoji}</span>
   )

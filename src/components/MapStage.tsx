@@ -1,4 +1,13 @@
-import { Component, useState, useRef, useEffect, useLayoutEffect, useCallback, type ReactNode } from 'react'
+import {
+  Component,
+  useState,
+  useRef,
+  useEffect,
+  useLayoutEffect,
+  useCallback,
+  useMemo,
+  type ReactNode,
+} from 'react'
 import {
   LocateFixed,
   Plus,
@@ -11,15 +20,21 @@ import {
   Maximize,
   Minimize,
   Footprints,
+  ChevronRight,
+  Map as RoadMap,
 } from 'lucide-react'
 import { BaseMap } from './BaseMap'
-import { Face } from './Avatar'
+import { Face, faceAsset } from './Avatar'
+import { modes } from '../constants'
+import { routeDrawing, routeInk, traces, type Trace } from './routeDrawing'
+import { separateRoutes } from '../engine/lanes'
 import type { Candidate, Member, Plan, Point, Venue } from '../types'
 import { demoReach, walkingReach } from '../engine/reach'
 import { route } from '../services/amapRoutes'
 import { preset } from '../data/demo'
 
 type View = { center: Point; scale: number }
+type StreetMode = 'overview' | 'detail'
 interface Props {
   plan: Plan
   members: Member[]
@@ -46,34 +61,94 @@ function unproject(x: number, y: number, v: View, w: number, h: number): Point {
   return [v.center[0] + (x - w / 2) / v.scale, v.center[1] - ((y - h / 2) * 0.848) / v.scale]
 }
 
-// Keep the geographic point fixed. Only move its callout if it would cover
-// the destination, another label or the controls along the viewport edge.
-function layoutLabels(pts: Point[], center: Point, w: number, h: number, avail: number, mobile: boolean) {
-  const used: Point[] = []
-  const edge = (w - avail) / 2
-  return pts.map(([x, y]) => {
-    if (x < edge - 24 || x > w - edge + 24 || y < 0 || y > h) return [x, y] as Point
-    let chosen: Point = [x, y],
-      best = Infinity
-    for (const r of [0, 55, 80, 110, 145, 180]) {
-      for (let i = 0; i < 12; i++) {
-        const a = bound(x + Math.sin((i * Math.PI) / 6) * r, edge + 61, w - edge - 61)
-        const b = bound(y - Math.cos((i * Math.PI) / 6) * r, 120, h - (mobile ? 90 : 127))
-        const collision = used.some(([u, v]) => Math.abs(u - a) < 115 && Math.abs(v - b) < 72)
-        const nearHub =
-          Math.abs(a - center[0]) < (mobile ? 86 : 112) &&
-          b > center[1] - (mobile ? 55 : 88) &&
-          b < center[1] + 113
-        const cost = Math.hypot(a - x, b - y) + (collision ? 2000 : 0) + (nearHub ? 2100 : 0)
-        if (cost < best) {
-          chosen = [a, b]
-          best = cost
-        }
-      }
-    }
-    used.push(chosen)
-    return chosen
-  })
+function GeoLabels({
+  coords,
+  center,
+  c,
+  people,
+  draft,
+  active,
+  onDetails,
+  toggle,
+  full,
+  roads,
+}: {
+  coords: Point[]
+  center: Point
+  c: Candidate
+  people: Member[]
+  draft: boolean
+  active: number
+  onDetails: () => void
+  toggle: (i: number) => void
+  full: boolean
+  roads: Point[]
+}) {
+  const host = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    if (!host.current) return
+    const labels = Array.from(host.current.querySelectorAll<HTMLElement>('.liveDot'), (dot, i) => ({
+      dot,
+      line: dot.querySelector('i')!,
+      label: dot.querySelector('button')!,
+      owner: i - 1,
+    }))
+    const frame = host.current.getBoundingClientRect()
+    arrangeLabels(
+      host.current,
+      labels,
+      full,
+      roads.map(([x, y]) => [x + frame.left, y + frame.top]),
+    )
+  }, [coords, center, full, roads])
+  return (
+    <div ref={host} className="geoLabels absolute inset-0">
+      {!draft && (
+        <div
+          className="liveDot meetingDot"
+          style={{ left: center[0], top: center[1], '--dot-color': '#6943f8' } as React.CSSProperties}
+        >
+          <i />
+          <button className="livePin" onClick={onDetails} title="查看通勤明细">
+            <span>集合</span>
+            <b>{c.name}</b>
+          </button>
+        </div>
+      )}
+      {people.map((m, i) => (
+        <div
+          key={m.id}
+          className={'liveDot ' + (active >= 0 && active !== i ? 'mutedRoute' : '')}
+          style={
+            { left: coords[i][0], top: coords[i][1], '--dot-color': routeInk(m.color) } as React.CSSProperties
+          }
+        >
+          <i />
+          <button
+            className="liveOrigin originPoint"
+            aria-pressed={active === i}
+            onClick={draft ? undefined : () => toggle(i)}
+            title={m.name + ' · ' + m.origin.name}
+          >
+            <span>
+              <Face emoji={m.emoji} />
+            </span>
+            <div>
+              <b>{m.origin.name}</b>
+              <small>
+                {draft
+                  ? m.name
+                  : (c.routes[i].lines?.[0] === '全程步行' ? '步行' : modes[m.mode].name) +
+                    ' · ' +
+                    c.routes[i].minutes +
+                    ' 分钟'}
+              </small>
+            </div>
+          </button>
+        </div>
+      ))}
+    </div>
+  )
 }
 
 function HubPin({ c, onDetails }: { c: Candidate; onDetails: () => void }) {
@@ -104,64 +179,23 @@ function HubPin({ c, onDetails }: { c: Candidate; onDetails: () => void }) {
   )
 }
 
-function Path({
-  start,
-  end,
-  color,
-  index,
-  actual,
-}: {
-  start: Point
-  end: Point
-  color: string
-  index: number
-  actual?: Point[]
-}) {
+function diagramPath(start: Point, end: Point) {
   const [x, y] = start,
     dx = end[0] - x,
     dy = end[1] - y
-  const control = 0.26 * (dx * dy < 0 ? -1 : 1)
-  const d = actual?.length
-    ? 'M' + actual.join(' L')
-    : 'M' + start + ' Q' + (x + dx * 0.5 - dy * control) + ' ' + (y + dy * 0.5 + dx * control) + ' ' + end
-  return (
-    <g
-      fill="none"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      style={{ '--i': index } as React.CSSProperties}
-    >
-      <path d={d} stroke="white" strokeWidth="8" opacity=".97" />
-      <path d={d} stroke={color} strokeWidth="4.8" className="trace" pathLength={1} />
-      <path d={d} stroke="#fff" opacity=".9" strokeWidth="2.8" strokeDasharray="5 26" className="flow" />
-    </g>
-  )
+  const control = 0.23 * (dx * dy < 0 ? -1 : 1)
+  return 'M' + start + ' Q' + (x + dx * 0.5 - dy * control) + ' ' + (y + dy * 0.5 + dx * control) + ' ' + end
 }
-function Bubble({
-  member: m,
-  minutes,
-  compact = false,
-}: {
-  member: Member
-  minutes?: number
-  compact?: boolean
-}) {
+function Bubble({ member: m, minutes }: { member: Member; minutes: number }) {
   return (
-    <span
-      className={'bubble ' + (compact ? 'compact' : '')}
-      style={{ '--who': m.color } as React.CSSProperties}
-    >
+    <span className="bubble" style={{ '--who': m.color } as React.CSSProperties}>
       <span className="marker">
         <Face emoji={m.emoji} />
       </span>
       <span className="mapTag">
         <b>{m.origin.name}</b>
-        {minutes != null && (
-          <>
-            <em />
-            {minutes} 分钟
-          </>
-        )}
+        <em />
+        {minutes} 分钟
       </span>
     </span>
   )
@@ -178,11 +212,11 @@ class MapGuard extends Component<{ children: ReactNode; onFailure: () => void }>
     return this.state.failed ? null : this.props.children
   }
 }
-type LiveLabel = { dot: HTMLElement; line: HTMLElement; label: HTMLElement }
+type LiveLabel = { dot: HTMLElement; line: HTMLElement; label: HTMLElement; owner: number }
 
 // Keep the geographic anchor fixed. Offset only its label and connect it back
 // to the dot even if several people start at the very same place.
-function arrangeLabels(host: HTMLElement, labels: LiveLabel[], full: boolean) {
+function arrangeLabels(host: HTMLElement, labels: LiveLabel[], full: boolean, routes: Point[]) {
   const mobile = innerWidth <= 960
   const frame = host.getBoundingClientRect()
   const left =
@@ -191,8 +225,13 @@ function arrangeLabels(host: HTMLElement, labels: LiveLabel[], full: boolean) {
       : (document.querySelector('.leftRail')?.getBoundingClientRect().right ?? frame.left)
   const right = frame.right - (left - frame.left)
   const used: DOMRect[] = []
-  const hub = host.querySelector('.livePin')?.getBoundingClientRect()
-  if (hub) used.push(hub)
+  for (const item of host.querySelectorAll('.venueDot')) used.push(item.getBoundingClientRect())
+  host
+    .closest('.mapStage')
+    ?.querySelectorAll('.tools, .mapNote')
+    .forEach((item) => {
+      used.push(item.getBoundingClientRect())
+    })
   const dots = labels.map(({ dot }) => dot.getBoundingClientRect())
   labels.forEach(({ label, line }, i) => {
     const dot = dots[i]
@@ -203,7 +242,7 @@ function arrangeLabels(host: HTMLElement, labels: LiveLabel[], full: boolean) {
     if (!w || x < left - 6 || x > right + 6 || y < frame.top || y > frame.bottom) return
     let best = Infinity,
       choice = new DOMRect()
-    for (const radius of [h / 2 + 12, 54, 78, 106, 142, 174]) {
+    for (const radius of [h / 2 + 15, 54, 78, 106, 142, 174]) {
       for (let step = 0; step < 16; step++) {
         const angle = (step * Math.PI) / 8
         const a = bound(x + Math.sin(angle) * radius, left + 6 + w / 2, right - 6 - w / 2)
@@ -218,8 +257,15 @@ function arrangeLabels(host: HTMLElement, labels: LiveLabel[], full: boolean) {
           rect.right > other.left - 6 &&
           rect.top < other.bottom + 6 &&
           rect.bottom > other.top - 6
+        let crossings = 0
+        for (const [px, py] of routes) {
+          if (px > rect.left - 3 && px < rect.right + 3 && py > rect.top - 3 && py < rect.bottom + 3)
+            crossings++
+          if (crossings === 8) break
+        }
         const score =
           Math.hypot(a - x, b - y) +
+          crossings * 9 +
           used.filter(overlaps).length * 1000 +
           dots.filter(overlaps).length * 250 +
           step * 0.2
@@ -245,17 +291,30 @@ function LiveMap({
   register,
   reach,
   walking,
+  active,
+  toggle,
+  streets,
+  onStreetMode,
 }: {
   p: Props
   c: Candidate
   register: (v: any) => void
   reach: Point[]
   walking: boolean
+  active: number
+  toggle: (owner: number) => void
+  streets: Record<StreetMode, boolean>
+  onStreetMode: (mode: StreetMode) => void
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const mapRef = useRef<any>()
   const A = p.sdk
   const actions = useRef(p)
+  const paint = useRef<(active: number) => void>()
+  const selectedRoute = useRef(active)
+  const focus = useRef(toggle)
+  focus.current = toggle
+  selectedRoute.current = active
   actions.current = p
   useEffect(() => {
     const map = new A.Map(ref.current, {
@@ -264,6 +323,7 @@ function LiveMap({
       center: c.point,
       resizeEnable: true,
       showIndoorMap: false,
+      features: ['bg'],
       mapStyle: 'amap://styles/whitesmoke',
     })
     mapRef.current = map
@@ -277,39 +337,82 @@ function LiveMap({
     }
   }, [A, register])
   useEffect(() => {
+    paint.current?.(active)
+  }, [active])
+  useEffect(() => {
+    const map = mapRef.current
+    let current = ''
+    function layers() {
+      const zoom = map.getZoom?.() ?? 12
+      const mode = zoom >= 12.5 ? 'detail' : 'overview'
+      onStreetMode(mode)
+      const roads = walking || streets[mode]
+      // Keep the overview quiet, restore details when locating destinations.
+      const features =
+        p.pick || (roads && zoom >= 15.5) ? ['bg', 'road', 'point'] : roads ? ['bg', 'road'] : ['bg']
+      if (current === features.join()) return
+      current = features.join()
+      map.setFeatures?.(features)
+    }
+    layers()
+    map.on('zoomend', layers)
+    return () => map.off?.('zoomend', layers)
+  }, [A, streets, walking, p.pick, onStreetMode])
+  useEffect(() => {
     const map = mapRef.current
     const draft = p.members !== p.plan.members || !p.plan.live
     const overlays: any[] = []
     const labels: LiveLabel[] = []
     const bounds: Point[] = draft ? [] : [c.point]
+    const data: Trace[] = draft || walking ? [] : traces(c)
+    const drawing = routeDrawing(A, map, data, p.members, (i) => focus.current(i))
+    overlays.push(...drawing.overlays)
+    for (const segment of data) for (const point of segment.points) bounds.push(point)
+    function mark(position: Point, el: HTMLButtonElement, owner: number, color: string) {
+      const dot = document.createElement('div')
+      dot.className = 'liveDot' + (owner === -1 ? ' meetingDot' : '')
+      dot.style.setProperty('--dot-color', color)
+      const line = document.createElement('i')
+      dot.append(line, el)
+      labels.push({ dot, line, label: el, owner })
+      overlays.push(
+        new A.Marker({ position, anchor: 'center', content: dot, zIndex: owner === -1 ? 200 : 160 }),
+      )
+    }
     if (!draft) {
-      const circle = new A.Circle({
-        center: c.point,
-        radius: 800,
-        strokeColor: '#7243FC',
-        strokeWeight: 2,
-        fillColor: '#794BFF',
-        fillOpacity: 0.13,
-        strokeStyle: 'dashed',
-        bubble: true,
-      })
-      overlays.push(circle)
       const pin = document.createElement('button')
       pin.className = 'livePin'
       pin.title = c.name + ' · 通勤明细'
-      pin.textContent = c.name.replace(/(?:·[^·(（]+)?[（(]地铁站[)）]$/, '')
+      const badge = document.createElement('span')
+      badge.textContent = '集合'
+      const title = document.createElement('b')
+      title.textContent = c.name.replace(/(?:·[^·(（]+)?[（(]地铁站[)）]$/, '')
+      pin.append(badge, title)
       pin.onclick = () => actions.current.onDetails()
-      overlays.push(new A.Marker({ position: c.point, anchor: 'bottom-center', content: pin, zIndex: 200 }))
+      mark(c.point, pin, -1, '#6a43f4')
     }
     if (walking && !draft) {
-      if (reach.length)
+      if (!reach.length)
+        overlays.push(
+          new A.Circle({
+            center: c.point,
+            radius: 800,
+            strokeColor: '#7243FC',
+            strokeWeight: 1.6,
+            fillColor: '#794BFF',
+            fillOpacity: 0.09,
+            strokeStyle: 'dashed',
+            bubble: true,
+          }),
+        )
+      else
         overlays.push(
           new A.Polygon({
             path: reach,
             strokeColor: '#6b42fe',
-            strokeWeight: 3,
+            strokeWeight: 2,
             fillColor: '#6943f8',
-            fillOpacity: 0.22,
+            fillOpacity: 0.12,
             bubble: true,
           }),
         )
@@ -328,48 +431,46 @@ function LiveMap({
         const r = draft ? undefined : c.routes[i]
         const el = document.createElement('button')
         el.className = 'liveOrigin'
-        el.style.borderColor = m.color
         const who = document.createElement('span')
-        who.textContent = m.emoji
+        const asset = faceAsset(m.emoji)
+        if (asset) {
+          const img = document.createElement('img')
+          img.alt = m.emoji
+          img.src = asset
+          img.draggable = false
+          who.append(img)
+        } else who.textContent = m.emoji
+        const copy = document.createElement('div')
         const label = document.createElement('b')
         label.textContent = m.origin.name
-        el.append(who, label)
-        if (r) el.append(' · ' + r.minutes + ' 分')
-        el.title = m.origin.name
-        el.onclick = () => {
-          if (!draft) actions.current.onDetails()
-        }
-        const dot = document.createElement('div')
-        dot.className = 'liveDot'
-        dot.style.setProperty('--dot-color', m.color)
-        const line = document.createElement('i')
-        dot.append(line, el)
-        labels.push({ dot, line, label: el })
-        overlays.push(new A.Marker({ position: m.origin.point, anchor: 'center', content: dot }))
-        for (const path of r?.paths ?? []) {
-          if (path.length < 2) continue
-          for (const vertex of path) bounds.push(vertex)
-          overlays.push(
-            new A.Polyline({
-              path,
-              strokeColor: m.color,
-              strokeWeight: 6,
-              strokeOpacity: 0.94,
-              isOutline: true,
-              outlineColor: '#fff',
-              showDir: true,
-              lineJoin: 'round',
-              bubble: true,
-            }),
-          )
-        }
+        copy.append(label)
+        const meta = document.createElement('small')
+        meta.textContent = r
+          ? (r.lines?.[0] === '全程步行' ? '步行' : modes[m.mode].name) + ' · ' + r.minutes + ' 分钟'
+          : m.name
+        copy.append(meta)
+        el.append(who, copy)
+        el.title = m.name + ' · ' + m.origin.name + (r ? ' · 点击突出路线' : '')
+        el.setAttribute('aria-label', el.title)
+        if (!draft) el.onclick = () => focus.current(i)
+        mark(m.origin.point, el, i, routeInk(m.color))
       })
+    const highlight = (i: number) => {
+      drawing.paint(i)
+      for (const { label, dot, owner } of labels) {
+        if (owner < 0 || draft) continue
+        label.setAttribute('aria-pressed', String(owner === i))
+        dot.classList.toggle('mutedRoute', i >= 0 && i !== owner)
+      }
+    }
     if (!overlays.length) {
       map.setCity(p.city)
       map.wwgFit = () => map.setCity(p.city)
       return
     }
     map.add(overlays)
+    paint.current = highlight
+    highlight(selectedRoute.current)
     const resize = () => {
       const box = ref.current
       if (!box?.clientWidth) return
@@ -379,7 +480,10 @@ function LiveMap({
       const rail = document.querySelector('.leftRail')?.getBoundingClientRect().right || 0
       const side = actions.current.full || actions.current.pick || mobile ? 0 : rail
       if (walking) {
-        map.setFitView(overlays, false, [84, side + 36, 110, side + 36], 16)
+        // The initial radius is replaced by a sampled polygon a moment later.
+        // Fit both without flying twice through the numbered venue markers.
+        map.setFitView(overlays, true, [84, side + 36, 110, side + 36], 16)
+        queuePlacement()
         return
       }
       // Fit the complete traces within the uncovered part of the canvas.
@@ -395,8 +499,8 @@ function LiveMap({
         south = Math.min(south, y)
       }
       const mid = (south + north) / 2
-      const width = Math.max(110, w - 2 * side - (mobile ? 124 : 195))
-      const height = Math.max(96, h - (mobile ? 184 : 282))
+      const width = Math.max(110, w - 2 * side - (mobile ? 127 : 150))
+      const height = Math.max(96, h - (mobile ? 180 : 245))
       const cos = Math.cos((mid * Math.PI) / 180)
       const scale = Math.min(width / (east - west), (height * cos) / (north - south))
       const level = bound(Math.log2((scale * 360) / 256), 3, 15)
@@ -404,22 +508,65 @@ function LiveMap({
     }
     const timer = window.setTimeout(resize, 30)
     const place = () => {
-      if (ref.current?.isConnected)
-        arrangeLabels(ref.current, labels, !!(actions.current.full || actions.current.pick))
+      const host = ref.current
+      if (!host?.isConnected) return
+      highlight(selectedRoute.current)
+      const rect = host.getBoundingClientRect()
+      const pathSamples: Point[] = []
+      // Sample in screen space so a dense turn does not count more than a straight.
+      if (map.lngLatToContainer)
+        for (const trace of data) {
+          let last: Point | undefined
+          for (const pt of trace.points) {
+            const pixel = map.lngLatToContainer(pt)
+            if (!pixel) continue
+            const next: Point = [pixel.x + rect.left, pixel.y + rect.top]
+            if (last) {
+              const distance = Math.hypot(next[0] - last[0], next[1] - last[1])
+              if (distance < 5) continue
+              const steps = Math.min(40, Math.ceil(distance / 7))
+              for (let k = 1; k < steps; k++)
+                pathSamples.push([
+                  last[0] + ((next[0] - last[0]) * k) / steps,
+                  last[1] + ((next[1] - last[1]) * k) / steps,
+                ])
+            }
+            pathSamples.push(next)
+            last = next
+          }
+        }
+      arrangeLabels(host, labels, !!(actions.current.full || actions.current.pick), pathSamples)
     }
-    const settling = window.setTimeout(place, 650)
-    map.on('moveend', place)
-    map.on('zoomend', place)
-    map.on('complete', place)
-    map.wwgFit = resize
-    window.addEventListener('resize', resize)
+    // AMap may emit moveend before it positions the marker DOM. Measure in
+    // the next frame, merging moveend, zoomend and complete from the same fit.
+    let pendingFrame = 0
+    function queuePlacement() {
+      if (pendingFrame) return
+      pendingFrame = requestAnimationFrame(() => {
+        pendingFrame = 0
+        place()
+      })
+    }
+    let settling = window.setTimeout(queuePlacement, 680)
+    const afterResize = () => {
+      resize()
+      window.clearTimeout(settling)
+      settling = window.setTimeout(queuePlacement, 720)
+    }
+    map.on('moveend', queuePlacement)
+    map.on('zoomend', queuePlacement)
+    map.on('complete', queuePlacement)
+    map.wwgFit = afterResize
+    window.addEventListener('resize', afterResize)
     return () => {
       window.clearTimeout(timer)
       window.clearTimeout(settling)
-      map.off?.('moveend', place)
-      map.off?.('zoomend', place)
-      map.off?.('complete', place)
-      window.removeEventListener('resize', resize)
+      cancelAnimationFrame(pendingFrame)
+      paint.current = undefined
+      map.off?.('moveend', queuePlacement)
+      map.off?.('zoomend', queuePlacement)
+      map.off?.('complete', queuePlacement)
+      window.removeEventListener('resize', afterResize)
       map.remove(overlays)
     }
   }, [c, p.plan, p.members, p.full, p.pick, A, p.city, walking, reach, walking ? p.venues : null])
@@ -447,6 +594,22 @@ export function MapStage(p: Props) {
   const draft = p.members !== plan.members || (!!p.sdk && !plan.live)
   const visible = draft ? p.members.filter((m) => m.origin.point[0] !== 0) : plan.members
   const walking = walkMode && !pick && !draft
+  const [streetMode, setStreetMode] = useState<StreetMode>('overview')
+  const [streets, showStreets] = useState({ overview: false, detail: true })
+  const [focused, setFocused] = useState<number>(-1)
+  const active = draft || walking || pick || !visible[focused] ? -1 : focused
+  const toggle = (id: number) => setFocused((current) => (id === current ? -1 : id))
+  useEffect(() => {
+    setFocused(-1)
+  }, [c, draft, walkMode, pick, geo])
+  useEffect(() => {
+    if (active < 0) return
+    const escape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setFocused(-1)
+    }
+    window.addEventListener('keydown', escape)
+    return () => window.removeEventListener('keydown', escape)
+  }, [active])
   const [reach, setReach] = useState<Point[]>([])
   const [sampling, setSampling] = useState(false)
   const [view, setView] = useState<View>({ center: c.point, scale: 4000 })
@@ -573,7 +736,23 @@ export function MapStage(p: Props) {
     const factor = view.scale / fit().scale
     return [center[0] + dx * diagram[i][0] * factor, center[1] + dy * diagram[i][1] * factor]
   })
-  const labels = real ? layoutLabels(coords, draft ? [-999, -999] : center, w, h, avail, mobile) : coords
+  const segments = useMemo(() => {
+    if (!real || isLive || walking || draft) return []
+    const flat = traces(c).map(({ owner, points }) => ({
+      owner,
+      points: points.map((q) => project(q, { scale: view.scale, center: c.point }, 0, 0)),
+    }))
+    const paths = active >= 0 ? flat.map((t) => t.points) : separateRoutes(flat, mobile ? 5.2 : 6.2)
+    return paths.map((points, i) => ({ owner: flat[i].owner, points }))
+  }, [real, isLive, walking, draft, c, view.scale, active, mobile])
+  const roads = segments.map(({ owner, points }) => ({
+    owner,
+    points: points.map(([x, y]): Point => [x + center[0], y + center[1]]),
+  }))
+  const lines = real
+    ? roads.map(({ owner, points }) => ({ owner, path: 'M' + points.join(' L') }))
+    : coords.map((q, owner) => ({ owner, path: diagramPath(q, center) }))
+  if (active >= 0) lines.sort((a, b) => Number(a.owner === active) - Number(b.owner === active))
   const zoom = (by: number) =>
     isLive
       ? api.current?.setZoom(api.current.getZoom() + Math.sign(by - 1))
@@ -583,7 +762,17 @@ export function MapStage(p: Props) {
       <div className="activeMap" ref={stage} />
       {isLive ? (
         <MapGuard onFailure={p.onFailure}>
-          <LiveMap p={p} c={c} register={register} reach={reach} walking={walking} />
+          <LiveMap
+            p={p}
+            c={c}
+            register={register}
+            reach={reach}
+            walking={walking}
+            active={active}
+            toggle={toggle}
+            streets={streets}
+            onStreetMode={setStreetMode}
+          />
         </MapGuard>
       ) : (
         <>
@@ -653,52 +842,85 @@ export function MapStage(p: Props) {
               key={c.name + plan.preference + plan.scene + p.iteration}
               className="pointer-events-none absolute inset-0"
             >
-              <svg width={w} height={h} className="routes">
+              <svg
+                width={w}
+                height={h}
+                className="routes"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                fill="none"
+              >
                 {!draft &&
-                  coords.map((pt, i) =>
-                    (real ? (c.routes[i].paths ?? []) : [undefined]).map((path, j) => (
-                      <Path
-                        key={plan.members[i].id + '-' + j}
-                        start={pt}
-                        end={center}
-                        color={plan.members[i].color}
-                        index={i}
-                        actual={path?.map(screen)}
-                      />
-                    )),
-                  )}
-                {real &&
-                  coords.map(([x, y], i) => (
-                    <g key={i}>
+                  lines.map(({ owner, path }, i) => (
+                    <path
+                      key={i}
+                      d={path}
+                      stroke="white"
+                      strokeWidth={mobile ? 6.5 : 8}
+                      opacity={active >= 0 && active !== owner ? 0.4 : 1}
+                    />
+                  ))}
+                {!draft &&
+                  lines.map(({ owner, path }, i) => (
+                    <g
+                      key={owner + '-' + i}
+                      opacity={active >= 0 && active !== owner ? 0.17 : 1}
+                      style={{ '--i': owner } as React.CSSProperties}
+                    >
                       <path
-                        d={'M' + [x, y] + ' L' + labels[i]}
-                        fill="none"
-                        stroke={visible[i].color}
-                        strokeWidth="2"
-                        strokeDasharray="4 3"
+                        d={path}
+                        stroke={routeInk(visible[owner].color)}
+                        strokeWidth={(mobile ? 3.6 : 4.6) + (owner === active ? 1 : 0)}
+                        className="trace"
+                        pathLength={1}
                       />
-                      <circle cx={x} cy={y} r={6} fill={visible[i].color} stroke="white" strokeWidth="2" />
+                      {!real && (
+                        <path
+                          d={path}
+                          stroke="#fff"
+                          opacity=".82"
+                          strokeWidth="2.2"
+                          strokeDasharray="4 32"
+                          className="flow"
+                        />
+                      )}
                     </g>
                   ))}
+                {real &&
+                  coords.map(([x, y], i) => (
+                    <circle key={i} cx={x} cy={y} r={3} fill={routeInk(visible[i].color)} />
+                  ))}
               </svg>
-              {labels.map(([left, top], i) => (
-                <button
-                  key={visible[i].id}
-                  style={{ left, top }}
-                  onClick={draft ? undefined : p.onDetails}
-                  className="originPoint"
-                >
-                  <Bubble
-                    member={visible[i]}
-                    minutes={draft ? undefined : c.routes[i].minutes}
-                    compact={real}
-                  />
-                </button>
-              ))}
-              {!draft && (
-                <div style={{ left: center[0], top: center[1] }} className="hub">
-                  <HubPin c={c} onDetails={p.onDetails} />
-                </div>
+              {real ? (
+                <GeoLabels
+                  coords={coords}
+                  center={center}
+                  c={c}
+                  roads={roads.flatMap((t) => t.points)}
+                  people={visible}
+                  draft={draft}
+                  active={active}
+                  onDetails={p.onDetails}
+                  toggle={toggle}
+                  full={p.full}
+                />
+              ) : (
+                <>
+                  {coords.map(([left, top], i) => (
+                    <button
+                      key={visible[i].id}
+                      style={{ left, top }}
+                      aria-pressed={active === i}
+                      onClick={() => toggle(i)}
+                      className={'originPoint ' + (active >= 0 && active !== i ? 'mutedRoute' : '')}
+                    >
+                      <Bubble member={visible[i]} minutes={c.routes[i].minutes} />
+                    </button>
+                  ))}
+                  <div style={{ left: center[0], top: center[1] }} className="hub">
+                    <HubPin c={c} onDetails={p.onDetails} />
+                  </div>
+                </>
               )}
             </div>
           )}
@@ -712,7 +934,22 @@ export function MapStage(p: Props) {
           </a>
         </>
       )}
-      {!draft && !pick && (!isLive || plan.live) && (
+      {active >= 0 && (
+        <div className="routeFocus mapFloat">
+          <button title="通勤明细" onClick={p.onDetails}>
+            <i style={{ background: routeInk(visible[active].color) }} />
+            <b>{visible[active].name}</b>
+            <span>{c.routes[active].lines?.join(' → ') || modes[visible[active].mode].name}</span>
+            <strong>{c.routes[active].minutes} 分钟</strong>
+            <ChevronRight size={14} />
+          </button>
+          <button aria-label="显示全部路线" onClick={() => setFocused(-1)}>
+            全部
+            <X size={14} />
+          </button>
+        </div>
+      )}
+      {active < 0 && !draft && !pick && (!isLive || plan.live) && (
         <div className="views mapFloat">
           {!isLive && (
             <button
@@ -740,6 +977,20 @@ export function MapStage(p: Props) {
             <Footprints />
             步行圈
           </button>
+          {isLive && !walking && (
+            <>
+              <i className="mapDivider" />
+              <button
+                className="roadSwitch"
+                title={streets[streetMode] ? '隐藏道路和地点标注' : '显示道路'}
+                aria-pressed={streets[streetMode]}
+                onClick={() => showStreets({ ...streets, [streetMode]: !streets[streetMode] })}
+              >
+                <RoadMap />
+                路网
+              </button>
+            </>
+          )}
         </div>
       )}
       {walking && (

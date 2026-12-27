@@ -1,32 +1,107 @@
 // Browser contract test. All third-party calls are intercepted, no account is used.
 import { chromium, expect } from '@playwright/test'
 import assert from 'node:assert/strict'
-const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined })
 const url = process.env.TEST_URL || 'http://127.0.0.1:5179/'
+const site = new URL(url)
+assert(['localhost', '127.0.0.1', '[::1]'].includes(site.hostname), 'Run the provider smoke test locally')
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined })
 function sdkStub() {
-  class MapStub {
+  class Events {
+    listeners = new Map()
+    on(name, listener) {
+      if (!this.listeners.has(name)) this.listeners.set(name, new Set())
+      this.listeners.get(name).add(listener)
+    }
+    off(name, listener) {
+      this.listeners.get(name)?.delete(listener)
+    }
+    emit(name) {
+      for (const listener of this.listeners.get(name) ?? []) listener({ type: name, target: this })
+    }
+  }
+  class MapStub extends Events {
+    items = new Set()
+    zoom = 12
     constructor(el) {
+      super()
       this.el = el
+      window.mockZoom = (value) => this.setZoom(value)
+      // Match each route with its marker, independent of the current palette
+      // and the number of outline strokes underneath each route.
+      window.mockRouteOpacities = () => {
+        const lines = [...this.items].filter((item) => item instanceof Polyline && !item.hidden)
+        return [...this.el.querySelectorAll('.liveOrigin')].map((label) => {
+          const color = label.parentElement.style.getPropertyValue('--dot-color')
+          return lines.filter((line) => line.strokeColor === color).map((line) => line.strokeOpacity ?? 1)
+        })
+      }
+      queueMicrotask(() => this.emit('complete'))
     }
-    on() {}
+    getZoom() {
+      return this.zoom
+    }
+    setFeatures(features) {
+      this.features = features
+      this.el.dataset.features = features.join(',')
+    }
+    setZoom(value) {
+      this.zoom = value
+      this.emit('zoomend')
+    }
     setCity() {}
-    setZoomAndCenter() {}
-    setFitView() {}
-    add(items) {
-      for (const item of items) if (item.content) this.el.appendChild(item.content)
+    setZoomAndCenter() {
+      this.emit('zoomend')
+      this.emit('moveend')
     }
-    remove() {
-      this.el.replaceChildren()
+    setFitView() {
+      this.emit('moveend')
+    }
+    add(items) {
+      for (const item of [items].flat()) {
+        this.items.add(item)
+        if (!item.content) continue
+        // Give markers independent hit targets like the real map. A naked stack
+        // of DOM elements sits behind the left panel and cannot be clicked.
+        const origin = item.content.querySelector('.liveOrigin')
+        const i = this.el.querySelectorAll('.liveOrigin').length
+        Object.assign(item.content.style, {
+          position: 'absolute',
+          left: origin ? (i % 2 ? '62%' : '38%') : '50%',
+          top: origin ? (i < 2 ? '32%' : '68%') : '50%',
+        })
+        this.el.appendChild(item.content)
+      }
+    }
+    remove(items) {
+      for (const item of [items].flat()) {
+        this.items.delete(item)
+        item.content?.remove()
+      }
     }
     destroy() {
-      this.remove()
+      this.listeners.clear()
+      this.remove([...this.items])
     }
   }
-  class Overlay {
+  class Overlay extends Events {
     constructor(opts) {
+      super()
+      this.setOptions(opts)
+    }
+    setOptions(opts) {
       Object.assign(this, opts)
     }
+    setPath(path) {
+      this.path = path
+    }
+    hide() {
+      this.hidden = true
+    }
+    show() {
+      this.hidden = false
+    }
   }
+  class Polyline extends Overlay {}
   class POI {
     searchNearBy(word, [x, y], radius, done) {
       const pois = [0.0007, 0.002, 0.0035].map((d, i) => ({
@@ -77,7 +152,7 @@ function sdkStub() {
     AutoComplete,
     Marker: Overlay,
     Circle: Overlay,
-    Polyline: Overlay,
+    Polyline,
     Transfer: Transit,
     Walking,
     Polygon: Overlay,
@@ -85,9 +160,14 @@ function sdkStub() {
   window.onGatherMapReady()
 }
 try {
-  const page = await browser.newPage()
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
+  // The two fixtures below take precedence. Block all other remote requests,
+  // including accidental calls to a deployed proxy from a local build.
+  await page.route('**/*', (route) =>
+    new URL(route.request().url()).origin === site.origin ? route.continue() : route.abort(),
+  )
   await page.route('https://webapi.amap.com/**', (route) =>
     route.fulfill({ contentType: 'application/javascript', body: '(' + sdkStub.toString() + ')()' }),
   )
@@ -134,6 +214,53 @@ try {
   await expect(page.locator('.explanation')).toContainText('一起步行 570 米')
   await expect(page.locator('.venue')).toHaveCount(3)
   await expect(page.locator('.ticket')).toHaveCount(0)
+
+  const markers = page.locator('.liveOrigin')
+  const layers = page.locator('[data-features]')
+  const streets = page.locator('.roadSwitch')
+  await expect(layers).toHaveAttribute('data-features', 'bg')
+  await streets.click()
+  await expect(layers).toHaveAttribute('data-features', 'bg,road')
+  await streets.click()
+  await expect(layers).toHaveAttribute('data-features', 'bg')
+  await page.evaluate(() => window.mockZoom(13))
+  await expect(streets).toHaveAttribute('aria-pressed', 'true')
+  await expect(layers).toHaveAttribute('data-features', 'bg,road')
+  await page.evaluate(() => window.mockZoom(16))
+  await expect(layers).toHaveAttribute('data-features', 'bg,road,point')
+  await streets.click()
+  await expect(layers).toHaveAttribute('data-features', 'bg')
+  await streets.click()
+  await page.evaluate(() => window.mockZoom(12))
+  await expect(streets).toHaveAttribute('aria-pressed', 'false')
+  await expect(layers).toHaveAttribute('data-features', 'bg')
+  const active = page.locator('.liveOrigin[aria-pressed="true"]')
+  const focus = page.locator('.routeFocus')
+  const opacities = () => page.evaluate(() => window.mockRouteOpacities())
+  const allRoutes = await opacities()
+  assert.deepEqual(
+    allRoutes.map((route) => route.length),
+    [2, 2, 2, 2],
+  )
+  await expect(focus).toHaveCount(0)
+  for (const selected of [1, 3]) {
+    const marker = markers.nth(selected)
+    await marker.click()
+    await expect(focus).toBeVisible()
+    await expect(marker).toHaveAttribute('aria-pressed', 'true')
+    await expect(active).toHaveCount(1)
+    await expect
+      .poll(async () => {
+        const focused = await opacities()
+        return focused.map((route, i) => route.map((alpha, j) => alpha >= allRoutes[i][j]))
+      })
+      .toEqual(allRoutes.map((route, i) => route.map(() => i === selected)))
+  }
+  await focus.getByRole('button', { name: '显示全部路线' }).click()
+  await expect(focus).toHaveCount(0)
+  await expect(active).toHaveCount(0)
+  await expect.poll(opacities).toEqual(allRoutes)
+
   await page.getByText('步行圈', { exact: true }).click()
   await expect(page.locator('.mapNote')).toContainText('方向采样', { timeout: 12000 })
   await page.getByText('生成聚会方案书').click()
@@ -159,7 +286,7 @@ try {
   await expect(page.locator('.mode')).toHaveText('演示沙盘')
   assert.deepEqual(errors, [])
   console.log(
-    'Browser contract test passed for API mode, POIs, walk-time estimate, LLM, report and SDK failure recovery.',
+    'Browser contract test passed for API mode, route focus and reset, POIs, walk-time estimate, LLM, report and SDK failure recovery.',
   )
 } finally {
   await browser.close()

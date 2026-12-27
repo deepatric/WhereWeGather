@@ -1,4 +1,18 @@
-# 南京演示底图
+# 地图与通勤路线
+
+## 实时地图的显示层级
+
+[MapStage.tsx](../src/components/MapStage.tsx) 使用高德 JS API 的浅灰底图。总览保留水系、绿地等地理轮廓，默认缩放至 12.5 级时显示道路，15.5 级时增加地点标注。点「路网」可随时切换道路和地点标注的显隐，当前页面分别记住总览和放大后的偏好。地图选点时直接显示道路和地点，步行圈显示道路与编号场地。
+
+成员和集合点的圆点固定在实际位置。标签排布时优先避开其他标签、地点、工具栏和路线，用短引线指向圆点。换候选点、缩放或改变窗口大小后重新布局。
+
+## 多人共线
+
+[routeDrawing.ts](../src/components/routeDrawing.ts) 将高德分段轨迹转换到屏幕坐标，和沙盘的通勤视图共用 [lanes.ts](../src/engine/lanes.ts)。算法沿弧长采样，比较附近线段的位置和走向，为相近的平行轨迹分配间距，在每段的两端收回到原坐标。所有白色描边都在彩线下方。分段缺口保持断开。
+
+并排显示只影响全员视图。小比例尺下相邻道路也可能被识别为共线，真正的交叉口和相同终点仍会相接。点成员卡片或高德地图的彩线可聚焦单人，使用原始轨迹并淡化其他路线。点「全部」或按 Esc 退出。路径耗时、公平指数、报告和导航坐标均不受偏移影响。
+
+## 南京演示底图
 
 [`map.json`](../src/data/map.json) 的路网、水系、绿地、街区和站点数据来自 [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright)，使用 [Geofabrik 江苏省数据提取包](https://download.geofabrik.de/asia/china/jiangsu/) 加工。该衍生数据库以 [Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/) 开放，完整数据随源码一同提供。复用时请保留署名和许可信息。
 
