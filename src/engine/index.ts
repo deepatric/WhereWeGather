@@ -1,4 +1,6 @@
 import { demoHubs, metro, stations } from '../data/demo'
+import metroPaths from '../data/metroPaths.json'
+import { visitIdea } from '../report/story'
 import type { Candidate, Hub, Member, Plan, Point, Preference, Route, Scene, Venue } from '../types'
 import { centroid, distanceMeters, evaluate } from './metrics'
 
@@ -23,6 +25,33 @@ const graph = nodes.map((a) =>
   }),
 )
 
+// OSM 上、下行轨道各自保留。只在两个相邻区段共用同一个停靠点时拼接。
+// 不补出发地接驳、换乘通道或数据缺口。来源与底图对齐方式见 docs/map.md。
+const rails: Record<string, number[][]> = metroPaths.segments
+function railGeometry(stops: typeof nodes) {
+  const paths: Point[][] = []
+  let current: Point[] | undefined
+  for (let i = 1; i < stops.length; i++) {
+    const a = stops[i - 1],
+      b = stops[i]
+    const segment = a.line === b.line ? rails[`${a.line}:${a.name}>${b.name}`] : undefined
+    if (!segment || segment.length < 3) {
+      current = undefined
+      continue
+    }
+    const last = current?.at(-1)
+    if (!current || !last || last[0] !== segment[0][0] || last[1] !== segment[0][1]) {
+      current = []
+      paths.push(current)
+    }
+    for (let j = current.length ? 1 : 0; j < segment.length; j++) {
+      const [x, y] = segment[j]
+      current.push([x, y])
+    }
+  }
+  return paths.length ? paths : undefined
+}
+
 // 多起点 Dijkstra。起点是最近车站的各条可选线路，终点也允许多线。
 function byMetro(start: Point, hub: Hub): Route {
   const distances = nodes.map((node) => distanceMeters(start, node.point))
@@ -40,14 +69,11 @@ function byMetro(start: Point, hub: Hub): Route {
       const stops = []
       for (let i = u; i >= 0; i = previous[i]) stops.unshift(nodes[i])
       const lines: string[] = []
-      const path: Point[] = [start]
-      let distance = 0
-      for (const stop of stops) {
+      let distance = approach
+      for (const [index, stop] of stops.entries()) {
         const line = stop.line + '号线'
         if (lines.at(-1) !== line) lines.push(line)
-        const meters = distanceMeters(path[path.length - 1], stop.point)
-        if (meters) path.push(stop.point)
-        distance += meters
+        if (index > 0) distance += distanceMeters(stops[index - 1].point, stop.point)
       }
       // 周末沙盘的接驳、进出站及候车开销。最近站就是终点时只计步行。
       const access: Record<string, number> = { 仙林中心: 8, 鼓楼: 13, 元通: 10, 夫子庙: 8 }
@@ -59,7 +85,13 @@ function byMetro(start: Point, hub: Hub): Route {
         distance += Math.round(approach * 0.25)
       }
       const minutes = Math.round(times[u] + extra + (feeder ? 6 + (approach * 1.25) / 300 : approach / 75))
-      return { minutes, transfers: Math.max(0, lines.length - 1), distance, path, lines }
+      return {
+        minutes,
+        transfers: Math.max(0, lines.length - 1),
+        distance,
+        paths: railGeometry(stops),
+        lines,
+      }
     }
     visited.add(u)
     for (const { index, minutes } of graph[u]) {
@@ -84,7 +116,6 @@ function route(member: Member, hub: Hub): Route {
     minutes,
     transfers: 0,
     distance,
-    path: [start, hub.point],
     lines: member.mode === 'transit' && distance ? ['全程步行'] : [],
   }
 }
@@ -107,36 +138,30 @@ export function demoPlan(members: Member[], scene: Scene, preference: Preference
   return { members, scene, preference, candidates, live: false, city: '南京' }
 }
 
-const activity: Record<Scene, string> = {
-  food: '吃饭',
-  coffee: '小坐',
-  shopping: '逛逛',
-  games: '开局',
-  park: '散步',
-}
-
 export function explain(c: Candidate, members: Member[], venues: Venue[], scene: Scene): string[] {
-  const slow = members[c.routes.findIndex((r) => r.minutes === c.max)]
+  const far = members[c.routes.findIndex((r) => r.minutes === c.max)]
+  const near = members[c.routes.findIndex((r) => r.minutes === c.min)]
   const spread = c.max - c.min
   const transfers = Math.max(...c.routes.map((r) => r.transfers))
   const venue = venues[0]
-  const second =
-    spread > 20 && slow
-      ? slow.name + '路上要 ' + c.max + ' 分钟，记得早点出发。'
-      : transfers
-        ? '坐公交或地铁最多换乘 ' + transfers + ' 次。'
-        : members.some((m) => m.mode === 'transit')
-          ? '坐公共交通的伙伴都不用换乘。'
-          : '大家预计 ' + c.max + ' 分钟内都能到。'
+  const meetup = `咱们 ${members.length} 个人在${c.name}碰头`
+  const travel = c.max === 0 ? '大家的出发地都在集合点' : `路上平均约 ${Math.round(c.mean)} 分钟`
+  const transit = transfers ? `，最多换乘 ${transfers} 次` : ''
+  const timing =
+    spread >= 10 && far && near && far.name !== near.name
+      ? `${far.name}可以比${near.name}早 ${spread} 分钟出发`
+      : spread > 0
+        ? `大家用时最多差 ${spread} 分钟`
+        : '大家路上花的时间一样'
+  const walk = !venue
+    ? '先到的拍张周围的照片发群里认路'
+    : venue.distance === 0
+      ? '聚会场地就在集合点'
+      : `人齐后一块儿步行约 ${Math.round(venue.distance)} 米`
+  const next = venue ? `到了「${venue.name}」，` : '附近还没找到合适的场地，'
   return [
-    c.name +
-      '集合，' +
-      (spread
-        ? '平均 ' + Math.round(c.mean) + ' 分钟，最快和最慢相差 ' + spread + ' 分钟。'
-        : '大家用时一样，都是 ' + c.max + ' 分钟。'),
-    second,
-    venue
-      ? '碰头后去「' + venue.name + '」' + activity[scene] + '，约 ' + Math.round(venue.distance) + ' 米。'
-      : '附近还没找到合适的场地，试试其他集合点吧。',
+    `${meetup}，${travel}${transit}。`,
+    `${timing}，${walk}。`,
+    `${next}${visitIdea(scene, members.length, venue)}。`,
   ]
 }

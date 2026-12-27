@@ -22,6 +22,7 @@ function sample(scene: Scene = 'food', count = 4): ReportData {
   const venues = demoVenues(candidate, scene)
   return {
     ...plan,
+    ai: false,
     candidate,
     venues,
     created: '2026年12月27日 18:49',
@@ -92,6 +93,33 @@ describe('分享链接', () => {
     expect(readShare(getHash(data))?.venues).toEqual([])
   })
 
+  it('兼容 v1 历史链接，未记录生成来源时不标注为 AI', () => {
+    const data = JSON.parse(decompress(getHash()))
+    data[0] = 1
+    data.length = 9
+    for (const venue of data[7]) venue.length = 8
+    const legacy = readShare(compress(JSON.stringify(data)))
+    expect(legacy?.candidate.name).toBe('新街口')
+    expect(legacy?.ai).toBeUndefined()
+    expect(renderReport(legacy!)).toContain('生成来源未记录')
+  })
+
+  it('分享保留生成来源、菜名与榜单出处，省略外部链接', () => {
+    const data = sample()
+    data.ai = true
+    Object.assign(data.venues[0], {
+      signature: ['鸭血粉丝汤', '小笼包'],
+      sourceLabel: '南京美食 · 公开资料',
+      sourceUrl: 'https://example.org/food',
+    })
+    const hash = getHash(data)
+    expect(decompress(hash)).not.toContain('example.org')
+    const recovered = readShare(hash)!
+    expect(recovered.ai).toBe(true)
+    expect(recovered.venues[0].signature).toEqual(data.venues[0].signature)
+    expect(renderReport(recovered)).toEqual(renderReport(data))
+  })
+
   it('拒绝残缺、追加、非版本格式和压缩前后任一方超限的数据', () => {
     const hash = getHash()
     const json = decompress(hash)
@@ -117,7 +145,7 @@ describe('分享链接', () => {
   it('逐层校验版本、枚举、数据类型、人数、颜色、坐标、换乘、距离与超长文本', () => {
     const json = decompress(getHash())
     const edits = [
-      [[0], 2],
+      [[0], 3],
       [[1], 'constructor'],
       [[2], '__proto__\0'],
       [[3], 'true'],
@@ -133,7 +161,13 @@ describe('分享链接', () => {
       [[7, 0, 4], -10],
       [[7, 1, 5], 6],
       [[7, 0, 6], [{}]],
+      [
+        [7, 0, 8],
+        ['菜', {}],
+      ],
+      [[7, 0, 9], 'javascript:alert(1)'],
       [[8, 0], 'x'.repeat(301)],
+      [[9], '1'],
     ] as const
     for (const [path, newValue] of edits) {
       const value = JSON.parse(json)

@@ -22,6 +22,7 @@ import { animate, motion } from 'framer-motion'
 import { directionsUrl, navUrl } from '../report/template'
 import { modes, scenes } from '../constants'
 import { Avatar } from './Avatar'
+import { Leaderboard } from './Leaderboard'
 import type { Candidate, Plan, Venue } from '../types'
 
 function shortName(name: string) {
@@ -93,6 +94,7 @@ interface ResultProps {
 export function Results(p: ResultProps) {
   const { plan, selected, venues } = p,
     c = plan.candidates[selected]
+  const isNanjing = /^南京市?$/.test(plan.city)
   return (
     <div className="results">
       <div className="card best">
@@ -153,16 +155,20 @@ export function Results(p: ResultProps) {
         </button>
       </div>
       <div className="card around">
-        <div className="sectionHeading">
+        <div className="sectionHeading nearbyTitle">
           <h2>
             <Flame className="fire" fill="#ff733c" />
             {plan.live ? '周边好去处' : '高德扫街榜'}
-            {!plan.live && <small>示例</small>}
+            {isNanjing ? <small>{!plan.live && '示例 · '}800m</small> : !plan.live && <small>示例</small>}
           </h2>
-          <span className="radius">
-            <Footprints size={14} />
-            步行 800m 内
-          </span>
+          {isNanjing ? (
+            <Leaderboard />
+          ) : (
+            <span className="radius">
+              <Footprints size={14} />
+              步行 800m 内
+            </span>
+          )}
         </div>
         {p.loading ? (
           <div className="status">
@@ -182,6 +188,7 @@ export function Results(p: ResultProps) {
                 <span className="shopTitle">
                   <b>{v.name}</b>
                   {v.coupon && <small>优选好店</small>}
+                  {v.sourceLabel && <small>榜单收录</small>}
                 </span>
                 <span className="shopInfo">
                   {v.rating != null && (
@@ -198,6 +205,12 @@ export function Results(p: ResultProps) {
                   <span className="ticket">
                     <Ticket size={12} />
                     {v.coupon}
+                  </span>
+                ) : v.signature?.length ? (
+                  <span className="tags">
+                    {v.signature.map((dish) => (
+                      <span key={dish}>{dish}</span>
+                    ))}
                   </span>
                 ) : (
                   <span className="tags">
@@ -286,6 +299,14 @@ export function VenueCard({ v, plan }: { v: Venue; plan: Plan }) {
           <span key={tag}>{tag}</span>
         ))}
       </div>
+      {v.sourceLabel && v.sourceUrl && (
+        <section className="venueSource">
+          {v.signature?.length ? <strong>代表菜 · {v.signature.join('、')}</strong> : null}
+          <a href={v.sourceUrl} target="_blank" rel="noreferrer">
+            {v.sourceLabel} <ExternalLink size={13} />
+          </a>
+        </section>
+      )}
       {v.coupon && (
         <button className="claim" disabled={claimed} onClick={claim}>
           <Ticket /> {v.coupon} <b>{claimed ? '已领取 · 演示' : '领取示例券'}</b>

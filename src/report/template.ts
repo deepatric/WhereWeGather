@@ -1,5 +1,6 @@
 import { create } from 'qrcode'
 import type { Candidate, Member, Mode, Place, Scene, Venue } from '../types'
+import { themes } from './story'
 
 export interface ReportData {
   members: Member[]
@@ -9,15 +10,16 @@ export interface ReportData {
   explanation: string[]
   city: string
   live: boolean
+  ai?: boolean
   created: string
 }
 
-const scenes: Record<Scene, string> = {
-  food: '干饭聚餐',
-  coffee: '咖啡微醺',
-  shopping: '逛街出片',
-  games: '桌游 / 剧本杀',
-  park: '公园散步',
+const activity: Record<Scene, string> = {
+  food: '点菜',
+  coffee: '点单',
+  shopping: '出片',
+  games: '开局',
+  park: '漫步',
 }
 const modes: Record<Mode, string> = { transit: '公共交通', driving: '驾车', riding: '骑行', walking: '步行' }
 const entities: Record<string, string> = {
@@ -118,6 +120,8 @@ function shortlist(venues: Venue[], live: boolean): string {
       <div class="rank"><b>0${i + 1}</b>${v.rating ? '<span>★ ' + escape(v.rating) + '</span>' : ''}${price}</div>
       <h3>${escape(v.name)}</h3>
       <p>${tags.map(escape).join(' · ')}</p>
+      ${v.signature?.length ? '<p class="dish">可询问 · ' + v.signature.slice(0, 2).map(escape).join('、') + '</p>' : ''}
+      ${v.sourceLabel ? '<small class="source">参考 · ' + escape(v.sourceLabel) + '</small>' : ''}
       ${v.coupon ? '<mark>' + (live ? '聚会券' : '示例券') + ' · ' + escape(v.coupon) + '</mark>' : ''}
       <div class="walk"><span>步行 ${escape(v.distance)} 米</span>${navigate(v, '高德导航')}</div>
     </article>`
@@ -126,9 +130,14 @@ function shortlist(venues: Venue[], live: boolean): string {
 }
 
 export function renderReport(data: ReportData): string {
-  const { candidate: c, members, city, created, venues, scene, live, explanation } = data
-  const title = `${escape(city)} · ${members.length} 人${escape(scenes[scene])}`
-  const summary = explanation.slice(0, 3).map(escape).join('')
+  const { candidate: c, members, city, created, venues, scene, live, ai, explanation } = data
+  const title = `${escape(city)} · ${members.length} 人${escape(themes[scene])}`
+  const author = ai === undefined ? '生成来源未记录' : ai ? 'AI 生成' : '本地规则生成'
+  const stages = ['集合', '同行', venues.length ? activity[scene] : '提议']
+  const summary = explanation
+    .slice(0, 3)
+    .map((line, i) => `<li><b>${escape(stages[i])}</b><p>${escape(line)}</p></li>`)
+    .join('')
   return `<!doctype html>
 <html lang="zh-CN">
 <head>
@@ -152,7 +161,8 @@ export function renderReport(data: ReportData): string {
     </div>
   </header>
   <section class="summary">
-    <h2><span aria-hidden="true">✦</span> 为什么选这里</h2><p>${summary}</p>
+    <div class="title"><h2><span aria-hidden="true">✦</span> 咱们这样聚</h2><small>${author}</small></div>
+    <ol>${summary}</ol>
   </section>
   <section>
     <div class="title"><h2>大家怎么来</h2><p>平均 <b>${Number(c.mean.toFixed(2))}</b> 分钟　最长 <b>${escape(c.max)}</b> 分钟</p></div>
@@ -169,14 +179,14 @@ export function renderReport(data: ReportData): string {
   <footer><div><strong>扫码在高德查看集合点</strong>
     <p>${
       live
-        ? '通勤与步行时间为生成时的估算，请在出发前确认路线和场地营业状态。'
+        ? '时间与路线为生成时的估算。到店前请确认营业状态，点单建议以当日菜单为准。'
         : '演示沙盘的路线、门店、榜单与优惠均为示例。门店坐标为模拟点，优惠不可核销。'
     }</p>
     <p>手机上点击出行方式，可从当前位置规划路线。导航需要联网，转发前请确认伙伴们愿意分享出发地。</p>
   </div>${qr(c)}</footer>
 </main>
 </body>
-</html>`
+</html>`.replace(/[ \t]+$/gm, '')
 }
 
 const styles = `
@@ -205,8 +215,12 @@ a:hover{text-decoration:underline}a:focus-visible{outline:3px solid #ffba00}
 .score b{font-size:56px;letter-spacing:-3px;line-height:1.06;margin-bottom:3px;font-weight:850}
 section{margin-top:14px;padding:21px 25px;background:white}
 .summary{background:#efeafd;border:1px solid #ded6fa;color:#483786}
-.summary h2{font-size:15px;color:#5430ca;margin-bottom:5px}
-.summary p{line-height:1.8;text-wrap:balance}
+.summary h2{font-size:17px;color:#5430ca}
+.summary small{font-size:12px;color:#5e5084}
+.summary ol{margin:0;padding:0;display:grid;gap:8px}
+.summary li{display:grid;grid-template-columns:42px 1fr;gap:10px;align-items:start;line-height:1.65}
+.summary li b{background:#fff9;font-size:12px;line-height:23px;text-align:center;color:#6041c9;border-radius:6px}
+.summary li p{color:#3d315e;text-wrap:pretty}
 h2{font-size:19px;letter-spacing:-.4px}
 .title{flex-wrap:wrap;margin-bottom:14px;gap:6px}
 .title p{font-size:12px;color:#69667d}.title b{color:#6041de;font-size:16px}
@@ -234,6 +248,8 @@ article{padding:14px;display:flex;flex-direction:column;background:#fafafe;borde
 .rank b{font-size:16px;font-weight:900;color:#6642e3;font-style:italic;margin-right:auto}
 .rank span{color:#a2570a;font-weight:700}
 h3{font-size:16px;margin:8px 0 2px;color:#262039}
+.dish{margin-top:4px;color:#4c37a0}
+.source{font-size:11px;color:#67637a;margin-top:2px}
 mark{margin-top:8px;font-size:11px;padding:4px 6px;align-self:flex-start;border-radius:6px;background:#ffebdf;color:#aa3b21;font-weight:600}
 .walk{margin-top:auto;padding-top:13px;flex-wrap:wrap;gap:5px}
 .walk a{min-height:28px}
@@ -246,6 +262,7 @@ footer svg{flex:none}
   .brand strong{font-size:16px}.brand small,.cover p,time{font-size:11px}
   .score{width:90px;margin-right:3px;font-size:11px}.score b{font-size:38px}
   .cover a{font-size:12px;padding:9px 12px}
+  .summary li{grid-template-columns:34px 1fr;gap:8px}
   h2{font-size:17px}.title{margin-bottom:8px}
   table,tbody{display:block}thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
   tbody tr{display:grid;grid-template-columns:1fr auto;align-items:center;gap:8px 10px;padding:12px 0;border-block-start:1px solid #efedf6}
@@ -272,9 +289,10 @@ footer svg{flex:none}
   .score{width:100px;font-size:11px}.score b{font-size:41px}
   section{padding:10px 14px;margin-top:8px;border:1px solid #e7e5f2}
   .title{margin-bottom:7px}h2{font-size:16px}h3{font-size:14px}
+  .summary ol{gap:3px}.summary li{line-height:1.45}.summary li b{line-height:18px}
   tbody td,tbody th,thead th{padding:5px}.friend{font-size:12px;line-height:1.35}
   .face{width:27px;line-height:27px;font-size:17px}
-  article{padding:10px}.walk{padding-top:6px}
+  article{padding:9px;font-size:11px}.walk{padding-top:4px}.walk a{min-height:18px}
   footer{padding:10px 8px 0;font-size:11px}
 }
 `

@@ -63,7 +63,7 @@ function Origin({
     const q = value.trim()
     if (live && q) {
       setOptions([])
-      setTip('正在搜索…')
+      setTip('正在搜索' + city + '的地点…')
       const handle = setTimeout(
         () =>
           suggest(q, city)
@@ -100,7 +100,7 @@ function Origin({
         ref={input}
         value={value}
         aria-label={member.name + '出发地'}
-        placeholder="输入出发地"
+        placeholder={live ? '高德搜索出发地' : '输入出发地'}
         maxLength={70}
         onFocus={(e) => {
           setOpen(true)
@@ -131,6 +131,7 @@ function Origin({
       />
       {open && (
         <div className="suggestions" onMouseDown={(e) => e.preventDefault()}>
+          {live && <small className="searchLabel">高德搜索 · {city}</small>}
           {options.map((p, i) => (
             <button key={p.name + i} onClick={() => choose(p)} className={active === i ? 'current' : ''}>
               <MapPin size={15} />

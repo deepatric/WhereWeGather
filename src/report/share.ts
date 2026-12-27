@@ -39,11 +39,15 @@ function point(x: unknown, y: unknown): Point {
   return [amount(x, -180, 180), amount(y, -90, 90)]
 }
 
-// v1 stores a presentation snapshot. It can render or re-share the report but cannot
+// v2 adds generation provenance and plain-text menu references. Both versions
+// store only a presentation snapshot. It can render or re-share the report but cannot
 // re-plan trips: no origin coordinates, addresses, IDs, route traces or credentials.
 function unpack(value: unknown): ReportData {
-  const [version, scene, city, live, created, hub, people, shops, summary] = tuple(value, 9)
-  check(version === 1 && typeof live === 'boolean')
+  const [version, scene, city, live, created, hub, people, shops, summary, ai] = tuple(value, 9, 10)
+  check(
+    typeof live === 'boolean' &&
+      ((version === 1 && ai === undefined) || (version === 2 && (ai === null || typeof ai === 'boolean'))),
+  )
   const [name, x, y] = tuple(hub, 3)
   const routes: Route[] = []
   const members: Member[] = tuple(people, 2, 6).map((person, i) => {
@@ -67,8 +71,13 @@ function unpack(value: unknown): ReportData {
   // Never trust a supplied score or mean. Recompute from the validated rows.
   const candidate = evaluate({ name: label(name, 160), point: point(x, y), popularity: 0 }, routes, 'fair')
   const venues: Venue[] = tuple(shops, 0, 3).map((shop) => {
-    const [title, lng, lat, distance, price, rating, tags, coupon] = tuple(shop, 8)
+    const [title, lng, lat, distance, price, rating, tags, coupon, dishes, source] = tuple(
+      shop,
+      version === 1 ? 8 : 10,
+    )
     check(!live || coupon === null)
+    const sourceLabel = source == null ? undefined : label(source, 100)
+    check(!sourceLabel || !/https?:|javascript:|data:|\/\/|[<>]/i.test(sourceLabel))
     return {
       name: label(title, 160),
       point: point(lng, lat),
@@ -77,6 +86,8 @@ function unpack(value: unknown): ReportData {
       rating: rating === null ? undefined : amount(rating, 0, 5),
       tags: tuple(tags, 0, 2).map((tag) => label(tag, 60)),
       coupon: coupon === null ? undefined : label(coupon, 100),
+      signature: dishes == null ? undefined : tuple(dishes, 0, 2).map((item) => label(item, 60)),
+      sourceLabel,
       fit: 0,
       popularity: 0,
     }
@@ -88,6 +99,7 @@ function unpack(value: unknown): ReportData {
     scene: choice(scene, scenes),
     city: label(city, 64),
     live,
+    ai: typeof ai === 'boolean' ? ai : undefined,
     created: label(created, 80),
     explanation: tuple(summary, 3).map((s) => label(s, 300)),
   }
@@ -124,9 +136,11 @@ export function shareUrl(data: ReportData, base: string): string {
       v.rating ?? null,
       v.tags.filter((tag) => !/^步行\s*\d+/.test(tag)).slice(0, 2),
       live ? null : (v.coupon ?? null),
+      v.signature?.slice(0, 2) ?? null,
+      v.sourceLabel ?? null,
     ])
   const payload = [
-    1,
+    2,
     scene,
     city,
     live,
@@ -135,6 +149,7 @@ export function shareUrl(data: ReportData, base: string): string {
     people,
     shops,
     explanation,
+    data.ai ?? null,
   ]
   unpack(payload)
   const bytes = new TextEncoder().encode(JSON.stringify(payload))

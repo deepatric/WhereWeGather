@@ -4,6 +4,8 @@ dist
 .env*
 *.log
 .screens
+.wrangler
+.dev.vars*
 WhereWeGather-Demo.mp4
 test-results
 playwright-report

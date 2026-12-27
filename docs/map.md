@@ -16,6 +16,7 @@ $venv = Join-Path $env:TEMP 'wwg-map-venv'
 py -3.13 -m venv $venv
 & "$venv/Scripts/python.exe" -m pip install osmium==4.4.0 shapely==2.1.2
 & "$venv/Scripts/python.exe" scripts/build_map.py "$HOME/Downloads/jiangsu-latest.osm.pbf"
+& "$venv/Scripts/python.exe" scripts/build_metro.py "$HOME/Downloads/jiangsu-latest.osm.pbf"
 ```
 
 3. 脚本从 PBF 组装面与道路，裁剪、简化并校验必要图层后写入 `src/data/map.json`。传入 `--output` 可先写入另一份文件。运行 `npm run dev`，检查预设四人局、不同缩放级别和地图上的标注，确认后提交更新的 JSON。
@@ -33,3 +34,18 @@ py -3.13 -m venv $venv
 | `metro` | 地铁站数组。每项为 `[站名, x, y]` |
 
 前端 [BaseMap.tsx](../src/components/BaseMap.tsx) 将本地数据解析为 Canvas Path2D。平移时复用预绘的边缘区域，缩放结束后按设备像素比重绘，无需在线瓦片服务。
+
+## 地铁轨迹
+
+[metroPaths.json](../src/data/metroPaths.json) 与底图使用同一份江苏省数据提取包，来源为 [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright)，衍生数据库使用 [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) 许可。[build_metro.py](../scripts/build_metro.py) 读取南京地铁 1–4 号线的 8 条上下行关系，保留各方向独立的钢轨几何。脚本排除站台，合并首尾相连的轨道，再用停靠节点在轨道上的实际位置截取相邻站区间。源数据不连通或端点不明确时，跳过该段并输出提示。
+
+| 线路 | 沙盘收录范围 | 两个方向的 OSM 关系 ID |
+| --- | --- | --- |
+| 1 号线 | 百家湖至迈皋桥 | 1533791、11746005 |
+| 2 号线 | 油坊桥至经天路 | 1529762、3413088 |
+| 3 号线 | 南京南站至南京站 | 5454532、7885542 |
+| 4 号线 | 龙江至金马路 | 9588280、9588281 |
+
+文件的 `segments` 字段包含 134 个有向区间，键格式为 `线路号:起点站>终点站`，值为一串轨道坐标。沿用离线底图的局部对齐参数，对 OSM 经度加 0.0053、纬度减 0.0022，保留 6 位小数。这些点仅供沙盘绘图，可能与车站中心、出入口标记存在偏差。导航链接始终使用独立的高德地点坐标。
+
+公交耗时仍按站间距离、接驳和换乘开销估算。选定路线后，仅将共用停靠点的同线路相邻轨迹合并为一段 `Route.paths`。换乘通道、站外接驳与缺失区间留空。沙盘未内置步行、骑行和驾车路网，这些方式仅估时。更新后运行 `npm test -- tests/engine.test.ts`，检查所有相邻站的双向轨迹与换乘分段。

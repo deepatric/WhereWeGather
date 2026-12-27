@@ -10,6 +10,7 @@ function fixture(): ReportData {
   const venues = demoVenues(candidate, plan.scene)
   return {
     ...plan,
+    ai: false,
     candidate,
     venues,
     created: '2026 年 12 月 27 日 18:30',
@@ -26,7 +27,9 @@ describe('离线聚会方案书', () => {
     expect(html).toContain('@page{size:A4')
     expect(html).toContain('集合点高德导航二维码')
     expect(html).toContain(data.created)
-    expect(html).toContain(data.explanation.join(''))
+    expect(html).toContain('本地规则生成')
+    expect(html).toContain('点菜')
+    for (const sentence of data.explanation) expect(html).toContain(sentence)
     expect(html.match(/<th scope="row"/g)).toHaveLength(4)
     expect(html.match(/<div class="track">/g)).toHaveLength(4)
     expect(html.match(/<article>/g)).toHaveLength(3)
@@ -37,6 +40,20 @@ describe('离线聚会方案书', () => {
       expect(html).toContain(member.origin.name)
       expect(html).not.toContain(member.origin.point.join(','))
     }
+  })
+
+  it('标记 AI 生成，引用公开资料中的菜名，报告不含商家外部网址', () => {
+    const data = fixture()
+    Object.assign(data.venues[0], {
+      sourceLabel: '公开报道 · 地方小吃',
+      sourceUrl: 'https://example.org/food',
+      signature: ['牛肉锅贴', '鲜肉小馄饨'],
+    })
+    const html = renderReport({ ...data, ai: true })
+    expect(html).toContain('AI 生成')
+    expect(html).toContain('公开报道 · 地方小吃')
+    expect(html).toContain('牛肉锅贴、鲜肉小馄饨')
+    expect(html).not.toContain('example.org')
   })
 
   it('对所有不可信文本转义，CSS 颜色仅允许十六进制值', () => {

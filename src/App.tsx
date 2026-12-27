@@ -14,7 +14,8 @@ import {
 } from 'lucide-react'
 import { MotionConfig } from 'framer-motion'
 import type { Member, Plan, Scene, Preference, Settings, Venue, Point, Candidate } from './types'
-import { config } from './constants'
+import { config, defaults } from './constants'
+import { connect, demoOnly, effective, publicBase, type Deployment } from './services/deployment'
 import { preset, places, demoVenues } from './data/demo'
 import { demoPlan, explain, distanceMeters, evaluate } from './engine'
 import { loadAMap, geocode, findHubs, getRoutes, nearby, reverse } from './services/amap'
@@ -28,19 +29,22 @@ import { Dialog, Profile, ReportDialog, SettingsPanel } from './components/Dialo
 
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 const initialPlan = demoPlan(preset, 'food', 'fair')
-const initialSettings = config()
+const initialSettings = demoOnly ? defaults : config()
 const incoming = readShare(location.hash)
 const timestamp = () => new Date().toLocaleString('zh-CN', { hour12: false })
 
 function App() {
-  const [settings, setSettings] = useState(initialSettings)
+  const [personal, setPersonal] = useState(initialSettings)
+  const [deployment, setDeployment] = useState<Deployment>()
+  const settings = useMemo(() => effective(personal, deployment), [personal, deployment])
   const [sdk, setSdk] = useState<any>()
   const [plan, setPlan] = useState<Plan>(initialPlan)
   const [members, setMembers] = useState(preset)
   const [scene, setScene] = useState<Scene>('food')
   const [pref, setPref] = useState<Preference>('fair')
   const [selected, select] = useState(0)
-  const [busy, setBusy] = useState('')
+  const [busy, setBusy] = useState(!incoming && publicBase && !demoOnly ? '连接站点服务' : '')
+  const [writing, setWriting] = useState(false)
   const [error, setError] = useState('')
   const [toast, setToast] = useState('')
   const [pick, setPick] = useState<string>()
@@ -58,7 +62,9 @@ function App() {
   const [ai, setAI] = useState<{ plan: Plan; candidate: Candidate; value: string[] }>()
   const seq = useRef(0)
   const c = plan.candidates[selected]
-  const dirty = members !== plan.members || scene !== plan.scene || pref !== plan.preference
+  const dirty =
+    members !== plan.members || scene !== plan.scene || pref !== plan.preference || (!!sdk && !plan.live)
+  const preview = dirty || (!!busy && !plan.live)
   const waiting = plan.live && (poi?.candidate !== c || poi?.scene !== plan.scene)
   const venues = useMemo(
     () => (plan.live ? (waiting ? [] : poi!.values) : demoVenues(c, plan.scene)),
@@ -97,7 +103,7 @@ function App() {
     return () => window.removeEventListener('keydown', escape)
   }, [])
   useEffect(() => {
-    if (!plan.live) return
+    if (!plan.live || dirty) return
     let stale = false
     nearby(c, plan.scene, plan.city)
       .then((values) => {
@@ -112,9 +118,10 @@ function App() {
     return () => {
       stale = true
     }
-  }, [c, plan.scene, plan.city, plan.live, notify])
+  }, [c, plan.scene, plan.city, plan.live, notify, dirty])
   useEffect(() => {
-    if (!settings.llmKey || waiting || busy || (incoming && report === incoming)) return
+    if (!settings.llmKey || !plan.live || dirty || waiting || busy || (incoming && report === incoming))
+      return
     let stale = false
     const timer = setTimeout(
       () =>
@@ -131,10 +138,11 @@ function App() {
       stale = true
       clearTimeout(timer)
     }
-  }, [settings, c, plan, venues, waiting, notify, busy])
+  }, [settings, c, plan, venues, waiting, notify, busy, dirty])
 
   function reset() {
     seq.current++
+    setAI(undefined)
     setPick(undefined)
     setSdk(undefined)
     setError('')
@@ -150,13 +158,17 @@ function App() {
     const s = options.settings || settings
     const list = options.members || members
     const useLive = options.live ?? !!sdk
+    let connected = !!sdk
     const id = ++seq.current
     setError('')
     setBusy(useLive ? '连接高德地图' : '计算通勤时间')
     try {
       const A = useLive ? await loadAMap(s) : null
       if (id !== seq.current) return
-      if (A) setSdk(() => A)
+      if (A) {
+        connected = true
+        setSdk(() => A)
+      }
       const ready = await Promise.all(
         list.map(async (m) => {
           const q = m.origin.name.trim()
@@ -174,17 +186,21 @@ function App() {
       if (useLive) {
         setBusy('搜索候选商圈')
         const hubs = await findHubs(ready, s.city)
-        const candidates: Candidate[] = []
-        let reason: unknown
-        for (const [i, hub] of hubs.entries()) {
-          if (id !== seq.current) return
-          setBusy('规划通勤路线 ' + (i + 1) + '/' + hubs.length)
-          try {
-            candidates.push(evaluate(hub, await getRoutes(ready, hub, s.city), pref))
-          } catch (e) {
-            reason = e
-          }
-        }
+        if (id !== seq.current) return
+        let finished = 0
+        setBusy('规划通勤路线 0/' + hubs.length)
+        const results = await Promise.allSettled(
+          hubs.map(async (hub) => {
+            try {
+              return evaluate(hub, await getRoutes(ready, hub, s.city), pref)
+            } finally {
+              if (id === seq.current) setBusy('规划通勤路线 ' + ++finished + '/' + hubs.length)
+            }
+          }),
+        )
+        if (id !== seq.current) return
+        const candidates = results.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []))
+        const reason = results.find((r) => r.status === 'rejected')?.reason
         if (!candidates.length) throw reason || new Error('暂无全员可达的候选点')
         if (candidates.length < hubs.length) notify('已排除未获得全员路线的候选点')
         candidates.sort((a, b) => a.cost - b.cost)
@@ -204,29 +220,35 @@ function App() {
     } catch (e) {
       if (id !== seq.current) return
       const message = e instanceof Error ? e.message : '计算失败，请检查输入'
-      if (useLive && !plan.live) {
-        setSdk(undefined)
+      if (useLive && !plan.live && !connected) {
         setError(message + '。当前仍为演示结果，可在 API 设置中重试。')
       } else setError(message)
     } finally {
       if (id === seq.current) setBusy('')
     }
   }
-  function apply(s: Settings) {
-    setModal('')
+  async function start(input = personal) {
+    const id = ++seq.current
     setError('')
-    setAI(undefined)
-    try {
-      sessionStorage.setItem('wwg-settings', JSON.stringify(s))
-      if (settings.key && (s.key !== settings.key || s.security !== settings.security)) {
-        location.reload()
-        return
+    let cloud = deployment
+    if (!cloud && publicBase && !demoOnly) {
+      setBusy('连接站点服务')
+      try {
+        cloud = await connect(publicBase)
+        if (id !== seq.current) return
+        setDeployment(cloud)
+      } catch {
+        if (id !== seq.current) return
+        if (!input.key) {
+          setBusy('')
+          setError('站点服务暂时无法连接，当前为演示结果。可点击顶部模式重试。')
+          return
+        }
       }
-    } catch {
-      notify('浏览器禁用了会话存储')
     }
-    setSettings(s)
+    const s = effective(input, cloud)
     if (!s.key) {
+      setBusy('')
       if (plan.live) reset()
       else notify('设置已保存 · 南京演示模式')
       return
@@ -235,42 +257,80 @@ function App() {
       setBusy('连接高德地图')
       loadAMap(s)
         .then((A) => {
+          if (id !== seq.current) return
           setSdk(() => A)
           setMembers(members.map((m) => ({ ...m, origin: { name: '', point: [0, 0] } })))
           setPanel('edit')
           notify('请填写' + s.city + '的出发地，再开始计算')
         })
-        .catch(() => setError('高德连接失败，请检查 Key 与安全密钥'))
-        .finally(() => setBusy(''))
+        .catch(() => {
+          if (id === seq.current) setError('高德连接失败，请检查网络或个人 Key')
+        })
+        .finally(() => {
+          if (id === seq.current) setBusy('')
+        })
     } else void run({ settings: s, live: true, members: s.city !== settings.city ? preset : members })
+  }
+  function apply(s: Settings) {
+    setModal('')
+    setAI(undefined)
+    try {
+      sessionStorage.setItem('wwg-settings', JSON.stringify(s))
+      if (settings.key && (s.key !== personal.key || s.security !== personal.security)) {
+        location.reload()
+        return
+      }
+    } catch {
+      notify('浏览器禁用了会话存储')
+    }
+    setPersonal(s)
+    void start(s)
   }
   useEffect(() => {
     if (incoming) return
     if (location.hash.startsWith('#plan=')) notify('分享内容不完整或已失效')
-    if (settings.key) apply(settings)
+    if (settings.key || (publicBase && !demoOnly)) void start()
   }, [])
   function close() {
     if (incoming && report === incoming) {
       history.replaceState(null, '', location.pathname + location.search)
       setReport(null)
-      if (settings.key) apply(settings)
+      if (settings.key || (publicBase && !demoOnly)) void start()
     }
     setModal('')
     setEditing(undefined)
     setVenue(undefined)
   }
-  function openReport(sharing = false) {
+  async function openReport(sharing = false) {
     if (dirty || busy || waiting) {
       notify(dirty ? '设置已变更，请先开始计算' : '数据加载中，请稍后再试')
       if (dirty) setPanel('edit')
       return
+    }
+    let lines = explanation
+    let usedAI = generated
+    if (!generated && !writing && (settings.llmKey || (settings.llmProxy && plan.live))) {
+      const id = ++seq.current
+      setWriting(true)
+      try {
+        lines = await generateExplanation(settings, c, plan.members, venues, plan.scene)
+        if (id !== seq.current) return
+        setAI({ plan, candidate: c, value: lines })
+        usedAI = true
+      } catch {
+        if (id !== seq.current) return
+        notify('在线解读暂不可用，已用本地规则整理行程')
+      } finally {
+        if (id === seq.current) setWriting(false)
+      }
     }
     setReport({
       members: plan.members,
       scene: plan.scene,
       candidate: c,
       venues,
-      explanation,
+      explanation: lines,
+      ai: usedAI,
       live: plan.live,
       city: plan.city,
       created: timestamp(),
@@ -327,9 +387,18 @@ function App() {
             <MapPin size={16} />
             {city}市<ChevronDown size={13} />
           </button>
-          <button className={'mode ' + (plan.live ? 'online' : '')} onClick={() => setModal('settings')}>
+          <button
+            className={'mode ' + (sdk ? 'online' : '')}
+            disabled={!!busy}
+            title={
+              !sdk && (settings.key || (publicBase && !demoOnly)) ? '点击连接高德实时地图' : '城市与 API 设置'
+            }
+            onClick={() =>
+              !sdk && (settings.key || (publicBase && !demoOnly)) ? void start() : setModal('settings')
+            }
+          >
             <i />
-            {plan.live ? '高德实时' : '演示沙盘'}
+            {sdk ? '高德实时' : busy && (settings.key || (publicBase && !demoOnly)) ? '连接中' : '演示沙盘'}
           </button>
           <div className="spacer" />
           <button
@@ -356,6 +425,7 @@ function App() {
         <div className="workspace">
           <MapStage
             plan={plan}
+            members={members}
             selected={selected}
             sdk={sdk}
             onFailure={mapFailure}
@@ -371,7 +441,7 @@ function App() {
             expand={() => setFull(!full)}
           />
           <div className="leftRail">
-            <fieldset disabled={!!busy}>
+            <fieldset disabled={!!busy && !(sdk && !plan.live)}>
               <Editor
                 members={members}
                 scene={scene}
@@ -380,39 +450,85 @@ function App() {
                 busy={busy}
                 live={!!sdk}
                 onMembers={(list) => {
+                  if (busy) {
+                    seq.current++
+                    setBusy('')
+                  }
                   setMembers(list)
                   setError('')
                 }}
-                onScene={chooseScene}
-                onPref={updatePrefs}
+                onScene={(s) => {
+                  if (busy) {
+                    seq.current++
+                    setBusy('')
+                  }
+                  chooseScene(s)
+                }}
+                onPref={(v) => {
+                  if (busy) {
+                    seq.current++
+                    setBusy('')
+                  }
+                  updatePrefs(v)
+                }}
                 onEdit={setEditing}
-                onPick={setPick}
+                onPick={(id) => {
+                  if (busy) {
+                    seq.current++
+                    setBusy('')
+                  }
+                  setPick(id)
+                }}
                 onRun={() => run()}
                 onDemo={reset}
               />
             </fieldset>
           </div>
           <div className="rightRail">
-            <Results
+            {preview ? (
+              <div role="status" className="card preparing">
+                <h2>
+                  {busy ? <LoaderCircle className="animate-spin" /> : <MapPin />}
+                  {busy || '确认大家的出发点'}
+                </h2>
+                <p>
+                  {busy
+                    ? '正在为大家寻找全员可达的集合点。'
+                    : '选好地点后，点击开始计算，查看新路线和沿途好去处。'}
+                </p>
+                {members.map((m) => (
+                  <div key={m.id}>
+                    <b style={{ color: m.color }}>
+                      {m.emoji} {m.name}
+                    </b>
+                    <span>{m.origin.name || '待选择'}</span>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <Results
+                plan={plan}
+                selected={selected}
+                venues={venues}
+                explanation={explanation}
+                loading={waiting}
+                ai={generated}
+                report={() => openReport()}
+                details={() => setModal('details')}
+                venue={setVenue}
+              />
+            )}
+          </div>
+          {!preview && (
+            <Candidates
               plan={plan}
               selected={selected}
-              venues={venues}
-              explanation={explanation}
-              loading={waiting}
-              ai={generated}
-              report={() => openReport()}
-              details={() => setModal('details')}
-              venue={setVenue}
+              onSelect={(i) => {
+                select(i)
+                setPanel('result')
+              }}
             />
-          </div>
-          <Candidates
-            plan={plan}
-            selected={selected}
-            onSelect={(i) => {
-              select(i)
-              setPanel('result')
-            }}
-          />
+          )}
           <div className="mobileSwitch">
             <button aria-pressed={panel === 'edit'} onClick={() => setPanel('edit')}>
               <UsersRound size={15} />
@@ -423,7 +539,9 @@ function App() {
               聚会推荐
             </button>
           </div>
-          {business && <Business plan={plan} c={c} venues={venues} close={() => setBusiness(false)} />}
+          {!preview && business && (
+            <Business plan={plan} c={c} venues={venues} close={() => setBusiness(false)} />
+          )}
           {(busy || error || dirty) && !pick && (
             <div className={'notice ' + (error ? 'danger' : '')}>
               {busy ? (
@@ -435,7 +553,6 @@ function App() {
                     onClick={() => {
                       seq.current++
                       setBusy('')
-                      if (!plan.live) setSdk(undefined)
                     }}
                   >
                     <X size={16} />
@@ -476,7 +593,7 @@ function App() {
         )}
         {modal === 'settings' && (
           <Dialog title="API 设置" close={close}>
-            <SettingsPanel initial={settings} save={apply} />
+            <SettingsPanel initial={personal} deployment={deployment} save={apply} />
           </Dialog>
         )}
         {modal === 'details' && (
@@ -487,6 +604,19 @@ function App() {
         {venue && (
           <Dialog title={venue.name} close={close}>
             <VenueCard v={venue} plan={plan} />
+          </Dialog>
+        )}
+        {writing && (
+          <Dialog
+            title="正在写聚会邀请"
+            close={() => {
+              seq.current++
+              setWriting(false)
+            }}
+          >
+            <div className="writing">
+              <LoaderCircle className="animate-spin" /> 正在整理集合时间、步行路线和到店建议…
+            </div>
           </Dialog>
         )}
         {(modal === 'report' || modal === 'share') && report && (

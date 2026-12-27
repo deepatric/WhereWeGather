@@ -3,24 +3,49 @@ import type { Point, Settings } from '../types'
 // JS API 2.0 owns one global instance per page. Do not silently reuse a prior user's Key.
 const host = globalThis as typeof globalThis & {
   AMap?: any
-  _AMapSecurityConfig?: { securityJsCode: string }
+  _AMapSecurityConfig?: { securityJsCode: string } | { serviceHost: string }
   onGatherMapReady?: (error?: unknown) => void
 }
 let pending: Promise<any> | undefined
 let credentials = ''
+
+// The JS API requires the fixed /_AMapService prefix. Resolve a same-origin
+// proxy against the site root, independently of any GitHub Pages subdirectory.
+function proxyAddress(input: string) {
+  const invalid = new Error('高德代理请填写 HTTPS 服务地址或本站的 /_AMapService')
+  let url: URL
+  try {
+    url = /^\/(?!\/)/.test(input) ? new URL(input, location.origin) : new URL(input)
+  } catch {
+    throw invalid
+  }
+  const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
+  if (url.protocol !== 'https:' && !(local && url.protocol === 'http:')) throw invalid
+  if (url.username || url.password || url.search || url.hash) throw invalid
+  const path = url.pathname.replace(/\/+$/, '') || '/_AMapService'
+  if (!path.endsWith('/_AMapService')) throw invalid
+  return url.origin + path
+}
+
 export function loadAMap(settings: Settings): Promise<any> {
   const key = settings.key.trim()
-  const securityJsCode = settings.security.trim()
   if (!key) return Promise.reject(new Error('请配置高德 Web 端 JS API Key'))
-  const signature = JSON.stringify([key, securityJsCode])
+  const proxy = settings.serviceHost?.trim()
+  let config: { serviceHost: string } | { securityJsCode: string }
+  try {
+    config = proxy ? { serviceHost: proxyAddress(proxy) } : { securityJsCode: settings.security.trim() }
+  } catch (error) {
+    return Promise.reject(error)
+  }
+  const signature = JSON.stringify([key, config])
   if (pending) {
-    if (credentials !== signature) return Promise.reject(new Error('更换高德密钥后请刷新页面'))
+    if (credentials !== signature) return Promise.reject(new Error('更换高德密钥或代理后请刷新页面'))
     return pending
   }
   credentials = signature
-  // Must precede the script. This BYOK mode is for individual sessions. For a shared
-  // production Key, switch to a serviceHost proxy per the JS API security guide.
-  host._AMapSecurityConfig = { securityJsCode }
+  // Configure exactly one authentication mode before injecting the SDK script.
+  // https://lbs.amap.com/api/javascript-api-v2/guide/abc/jscode
+  host._AMapSecurityConfig = config
   pending = new Promise((resolve, reject) => {
     const script = document.createElement('script')
     const timer = setTimeout(() => finish(new Error('高德地图加载超时')), 12000)
@@ -116,6 +141,11 @@ export function pointOf(input?: LocationValue): Point | undefined {
       : Array.isArray(input)
         ? input
         : [input.getLng?.() ?? input.lng, input.getLat?.() ?? input.lat]
+  if (
+    pair.length !== 2 ||
+    pair.some((n) => n == null || (typeof n !== 'number' && (typeof n !== 'string' || !n.trim())))
+  )
+    return
   const [lng, lat] = pair.map(Number)
   if (Math.abs(lng) <= 180 && Math.abs(lat) <= 90 && (lng || lat)) return [lng, lat]
 }

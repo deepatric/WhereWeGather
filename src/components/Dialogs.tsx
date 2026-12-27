@@ -4,6 +4,7 @@ import { motion } from 'framer-motion'
 import { toDataURL } from 'qrcode'
 import { emojis, Face } from './Avatar'
 import { llmDefaults } from '../services/llm'
+import type { Deployment } from '../services/deployment'
 import { renderReport, type ReportData } from '../report/template'
 import { shareUrl } from '../report/share'
 import type { Member, Settings } from '../types'
@@ -82,7 +83,15 @@ export function Profile({ member, save }: { member: Member; save: (m: Member) =>
   )
 }
 
-export function SettingsPanel({ initial, save }: { initial: Settings; save: (s: Settings) => void }) {
+export function SettingsPanel({
+  initial,
+  save,
+  deployment,
+}: {
+  initial: Settings
+  save: (s: Settings) => void
+  deployment?: Deployment
+}) {
   const [s, set] = useState(initial)
   const input = (k: keyof Settings, title: string, placeholder = '', secret = false) => (
     <label>
@@ -106,7 +115,7 @@ export function SettingsPanel({ initial, save }: { initial: Settings; save: (s: 
         e.preventDefault()
         save({
           ...s,
-          city: s.key.trim() ? s.city.trim().replace(/市$/, '') || '南京' : '南京',
+          city: s.key.trim() || deployment ? s.city.trim().replace(/市$/, '') || '南京' : '南京',
           key: s.key.trim(),
           security: s.security.trim(),
           llmKey: s.llmKey.trim(),
@@ -124,13 +133,35 @@ export function SettingsPanel({ initial, save }: { initial: Settings; save: (s: 
           申请 Web 端 Key <ExternalLink size={13} />
         </a>
       </div>
-      {input('key', 'AMap Key', '留空使用南京演示沙盘', true)}
+      {deployment && (
+        <p className="siteInfo">
+          站点已接入高德实时搜索和路线规划，可直接更换聚会城市。
+          {deployment.ai && (
+            <>
+              报告由{' '}
+              {deployment.model === 'deepseek-flash'
+                ? 'DeepSeek Flash'
+                : deployment.model === 'gpt-5.6-sol'
+                  ? 'GPT-5.6 Sol'
+                  : 'Cloudflare Workers AI'}{' '}
+              辅助撰写，使用至北京时间{' '}
+              {new Date(deployment.aiUntil).toLocaleString('zh-CN', {
+                timeZone: 'Asia/Shanghai',
+                hour12: false,
+              })}
+              。生成时仅提交集合点、人数、通勤统计与首选场地摘要。
+            </>
+          )}
+        </p>
+      )}
+      {input('key', 'AMap Key', deployment ? '留空使用站点高德服务' : '留空使用南京演示沙盘', true)}
       {input('security', 'Security JS Code', '与上述 Key 配套的安全密钥', true)}
       {input('city', '聚会城市', '南京')}
-      <p className="muted">无 Key 时提供南京演示地点。实时模式将向高德发送搜索内容、出发点和路线请求。</p>
+      <p className="muted">实时模式将向高德发送搜索内容、出发点和路线请求。个人密钥可选。</p>
       <details open={!!s.llmKey}>
         <summary>
-          AI 解读设置 <span className="muted">选填 · 默认本地规则</span>
+          AI 解读设置{' '}
+          <span className="muted">{deployment?.ai ? '选填 · 优先使用个人接口' : '选填 · 默认本地规则'}</span>
         </summary>
         <label>
           服务商

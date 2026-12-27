@@ -7,6 +7,7 @@ export interface Place {
   point: Point
   address?: string
   city?: string
+  poiId?: string
 }
 export interface Member {
   id: string
@@ -24,6 +25,7 @@ export interface Route {
   transfers: number
   distance: number
   path?: Point[]
+  paths?: Point[][]
   lines?: string[]
 }
 export interface Venue extends Place {
@@ -36,6 +38,9 @@ export interface Venue extends Place {
   rank?: number
   coupon?: string
   walkVerified?: boolean
+  signature?: string[]
+  sourceUrl?: string
+  sourceLabel?: string
 }
 export interface Candidate extends Hub {
   routes: Route[]
@@ -49,6 +54,8 @@ export interface Candidate extends Hub {
 export interface Settings {
   key: string
   security: string
+  serviceHost?: string
+  llmProxy?: string
   city: string
   provider: 'openai' | 'gemini'
   endpoint: string

@@ -1,0 +1,25 @@
+{
+  "name": "where-we-gather",
+  "main": "server/worker.ts",
+  "compatibility_date": "2026-04-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": { "enabled": false },
+  "vars": {
+    "SITE_ORIGIN": "https://deepatric.github.io",
+    "AI_PROVIDER": "deepseek",
+    "MODEL_CALL_LIMIT": "500",
+    "AI_STARTED_AT": "2026-12-27T12:42:00Z"
+  },
+  "ai": { "binding": "AI" },
+  "durable_objects": {
+    "bindings": [
+      { "name": "MODEL_BUDGET", "class_name": "ModelBudget" }
+    ]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ModelBudget"] }],
+  "ratelimits": [
+    { "name": "MAP_LIMIT", "namespace_id": "10041", "simple": { "limit": 180, "period": 60 } },
+    { "name": "AI_LIMIT", "namespace_id": "10042", "simple": { "limit": 6, "period": 60 } }
+  ]
+}

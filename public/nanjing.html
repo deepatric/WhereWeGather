@@ -32,8 +32,12 @@ a:hover{text-decoration:underline}a:focus-visible{outline:3px solid #ffba00}
 .score b{font-size:56px;letter-spacing:-3px;line-height:1.06;margin-bottom:3px;font-weight:850}
 section{margin-top:14px;padding:21px 25px;background:white}
 .summary{background:#efeafd;border:1px solid #ded6fa;color:#483786}
-.summary h2{font-size:15px;color:#5430ca;margin-bottom:5px}
-.summary p{line-height:1.8;text-wrap:balance}
+.summary h2{font-size:17px;color:#5430ca}
+.summary small{font-size:12px;color:#5e5084}
+.summary ol{margin:0;padding:0;display:grid;gap:8px}
+.summary li{display:grid;grid-template-columns:42px 1fr;gap:10px;align-items:start;line-height:1.65}
+.summary li b{background:#fff9;font-size:12px;line-height:23px;text-align:center;color:#6041c9;border-radius:6px}
+.summary li p{color:#3d315e;text-wrap:pretty}
 h2{font-size:19px;letter-spacing:-.4px}
 .title{flex-wrap:wrap;margin-bottom:14px;gap:6px}
 .title p{font-size:12px;color:#69667d}.title b{color:#6041de;font-size:16px}
@@ -61,6 +65,8 @@ article{padding:14px;display:flex;flex-direction:column;background:#fafafe;borde
 .rank b{font-size:16px;font-weight:900;color:#6642e3;font-style:italic;margin-right:auto}
 .rank span{color:#a2570a;font-weight:700}
 h3{font-size:16px;margin:8px 0 2px;color:#262039}
+.dish{margin-top:4px;color:#4c37a0}
+.source{font-size:11px;color:#67637a;margin-top:2px}
 mark{margin-top:8px;font-size:11px;padding:4px 6px;align-self:flex-start;border-radius:6px;background:#ffebdf;color:#aa3b21;font-weight:600}
 .walk{margin-top:auto;padding-top:13px;flex-wrap:wrap;gap:5px}
 .walk a{min-height:28px}
@@ -73,6 +79,7 @@ footer svg{flex:none}
   .brand strong{font-size:16px}.brand small,.cover p,time{font-size:11px}
   .score{width:90px;margin-right:3px;font-size:11px}.score b{font-size:38px}
   .cover a{font-size:12px;padding:9px 12px}
+  .summary li{grid-template-columns:34px 1fr;gap:8px}
   h2{font-size:17px}.title{margin-bottom:8px}
   table,tbody{display:block}thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
   tbody tr{display:grid;grid-template-columns:1fr auto;align-items:center;gap:8px 10px;padding:12px 0;border-block-start:1px solid #efedf6}
@@ -99,9 +106,10 @@ footer svg{flex:none}
   .score{width:100px;font-size:11px}.score b{font-size:41px}
   section{padding:10px 14px;margin-top:8px;border:1px solid #e7e5f2}
   .title{margin-bottom:7px}h2{font-size:16px}h3{font-size:14px}
+  .summary ol{gap:3px}.summary li{line-height:1.45}.summary li b{line-height:18px}
   tbody td,tbody th,thead th{padding:5px}.friend{font-size:12px;line-height:1.35}
   .face{width:27px;line-height:27px;font-size:17px}
-  article{padding:10px}.walk{padding-top:6px}
+  article{padding:9px;font-size:11px}.walk{padding-top:4px}.walk a{min-height:18px}
   footer{padding:10px 8px 0;font-size:11px}
 }
 </style>
@@ -109,7 +117,7 @@ footer svg{flex:none}
 <body>
 <main>
   <header>
-    <div class="brand"><strong><span aria-hidden="true">✦</span> 在哪聚 <small>Where We Gather</small></strong><time>2026/12/27 19:19:35</time></div>
+    <div class="brand"><strong><span aria-hidden="true">✦</span> 在哪聚 <small>Where We Gather</small></strong><time>2026/12/27 20:35:57</time></div>
     <div class="cover">
       <div><p>南京 · 4 人干饭聚餐<span>演示方案书</span></p>
         <h1>新街口<span>见！</span></h1>
@@ -122,7 +130,8 @@ footer svg{flex:none}
     </div>
   </header>
   <section class="summary">
-    <h2><span aria-hidden="true">✦</span> 为什么选这里</h2><p>新街口集合，平均 25 分钟，最快和最慢相差 20 分钟。坐公交或地铁最多换乘 1 次。碰头后去「巷里金陵菜」吃饭，约 180 米。</p>
+    <div class="title"><h2><span aria-hidden="true">✦</span> 咱们这样聚</h2><small>本地规则生成</small></div>
+    <ol><li><b>集合</b><p>咱们 4 个人在新街口碰头，路上平均约 25 分钟，最多换乘 1 次。</p></li><li><b>同行</b><p>阿橘可以比蓝鲸早 20 分钟出发，人齐后一块儿步行约 180 米。</p></li><li><b>点菜</b><p>到了「巷里金陵菜」，问问有没有盐水鸭和炖狮子头，凉菜先分着尝，等热菜的工夫聊聊近况。</p></li></ol>
   </section>
   <section>
     <div class="title"><h2>大家怎么来</h2><p>平均 <b>25.25</b> 分钟　最长 <b>37</b> 分钟</p></div>
@@ -183,6 +192,8 @@ footer svg{flex:none}
       <h3>巷里金陵菜</h3>
       <p>南京菜 · 招牌盐水鸭</p>
 
+
+
       <div class="walk"><span>步行 180 米</span><a href="https://uri.amap.com/marker?position=118.78476861923453,32.04298461217661&amp;name=%E5%B7%B7%E9%87%8C%E9%87%91%E9%99%B5%E8%8F%9C&amp;coordinate=gaode&amp;src=WhereWeGather&amp;callnative=1" target="_blank" rel="noopener noreferrer">高德导航
     <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
       <path d="M3 13 13 3M4 3h9v9"/>
@@ -191,6 +202,8 @@ footer svg{flex:none}
       <div class="rank"><b>02</b><span>★ 4.8</span>人均 ¥92</div>
       <h3>红炉小火锅</h3>
       <p>围炉聚餐 · 双拼锅底</p>
+
+
       <mark>示例券 · 4 人到店赠小吃</mark>
       <div class="walk"><span>步行 320 米</span><a href="https://uri.amap.com/marker?position=118.78154086680338,32.04248181414368&amp;name=%E7%BA%A2%E7%82%89%E5%B0%8F%E7%81%AB%E9%94%85&amp;coordinate=gaode&amp;src=WhereWeGather&amp;callnative=1" target="_blank" rel="noopener noreferrer">高德导航
     <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
@@ -200,6 +213,8 @@ footer svg{flex:none}
       <div class="rank"><b>03</b><span>★ 4.7</span>人均 ¥106</div>
       <h3>山野炭火烤肉</h3>
       <p>炭火烤肉 · 有包间</p>
+
+
 
       <div class="walk"><span>步行 460 米</span><a href="https://uri.amap.com/marker?position=118.78348061619565,32.03854365067594&amp;name=%E5%B1%B1%E9%87%8E%E7%82%AD%E7%81%AB%E7%83%A4%E8%82%89&amp;coordinate=gaode&amp;src=WhereWeGather&amp;callnative=1" target="_blank" rel="noopener noreferrer">高德导航
     <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">

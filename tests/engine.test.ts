@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { centroid, demoPlan, distanceMeters, evaluate, explain, rankVenues } from '../src/engine'
-import { demoHubs, demoVenues, places, preset, stations } from '../src/data/demo'
+import { demoHubs, demoVenues, metro, places, preset, stations } from '../src/data/demo'
+import metroPaths from '../src/data/metroPaths.json'
 import type { Mode, Route, Scene } from '../src/types'
 
 const hub = demoHubs[0]
@@ -55,6 +56,10 @@ describe('演示沙盘', () => {
     expect(fair.candidates).toHaveLength(4)
     const best = fair.candidates[0]
     expect(best.name).toBe('新街口')
+    expect(best.routes.map((r) => r.minutes)).toEqual([37, 17, 27, 20])
+    expect(best.routes.map((r) => r.paths?.length)).toEqual([1, 1, 1, 2])
+    expect(best.routes[0].paths?.[0].length).toBeGreaterThan(80)
+    expect(best.routes[3].paths?.[0].at(-1)).not.toEqual(best.routes[3].paths?.[1][0])
     expect(best.routes[3].lines).toEqual(['3号线', '2号线'])
     expect(best.routes[3].transfers).toBe(1)
     expect(fast.candidates[0].name).toBe('大行宫')
@@ -71,13 +76,37 @@ describe('演示沙盘', () => {
     )
   })
 
-  it('各起点可达，路线首尾对应且长度不短于直线距离', () => {
+  it('离线网络所有相邻站点都有双向轨道数据，轨道方向、站名和位置对应', () => {
+    const sections: Record<string, number[][]> = metroPaths.segments
+    expect(metroPaths.relations).toHaveLength(8)
+    for (const [i, line] of metro.entries()) {
+      for (const [j, from] of line.entries()) {
+        for (const to of [line[j - 1], line[j + 1]].filter(Boolean)) {
+          const segment = sections[`${i + 1}:${from}>${to}`]
+          expect(segment.length).toBeGreaterThan(2)
+          const start = segment[0]
+          const end = segment[segment.length - 1]
+          expect(distanceMeters([start[0], start[1]], stations[from])).toBeLessThan(300)
+          expect(distanceMeters([end[0], end[1]], stations[to])).toBeLessThan(300)
+        }
+      }
+    }
+  })
+
+  it('各起点可达，绘制的所有边均来自轨道数据，不额外补直线', () => {
+    const edges = new Set(
+      Object.values(metroPaths.segments).flatMap((segment) =>
+        segment.slice(1).map((p, i) => `${segment[i]}>${p}`),
+      ),
+    )
     for (const origin of places) {
       const plan = demoPlan([{ ...preset[0], origin }, preset[1]], 'coffee', 'hot')
       for (const candidate of plan.candidates) {
         const route = candidate.routes[0]
-        expect(route.path?.[0]).toEqual(origin.point)
-        expect(route.path?.at(-1)).toEqual(candidate.point)
+        expect(route.path).toBeUndefined()
+        for (const part of route.paths ?? []) {
+          expect(part.slice(1).every((p, i) => edges.has(`${part[i]}>${p}`))).toBe(true)
+        }
         expect(route.minutes).toBeGreaterThanOrEqual(0)
         expect(route.distance + 5).toBeGreaterThanOrEqual(distanceMeters(origin.point, candidate.point))
       }
@@ -93,6 +122,7 @@ describe('演示沙盘', () => {
     const candidate = candidates[1]
     expect(candidate.routes).toHaveLength(4)
     const [driving, riding, walking] = candidate.routes
+    expect([driving, riding, walking].every((r) => !r.path && !r.paths)).toBe(true)
     expect(driving.minutes).toBeLessThan(riding.minutes)
     expect(riding.minutes).toBeLessThan(walking.minutes)
     expect(() => demoPlan(preset.slice(0, 1), 'games', 'fair')).toThrow()
