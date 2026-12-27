@@ -1,0 +1,35 @@
+# 南京演示底图
+
+[`map.json`](../src/data/map.json) 的路网、水系、绿地、街区和站点数据来自 [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright)，使用 [Geofabrik 江苏省数据提取包](https://download.geofabrik.de/asia/china/jiangsu/) 加工。该衍生数据库以 [Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/) 开放，完整数据随源码一同提供。复用时请保留署名和许可信息。
+
+该文件只用于南京示意图。取原始经度 118.50–119.10、纬度 31.86–32.21 以内的局部数据，合并相邻线段及同类多边形，按区域密度简化几何并取整。绘图时以市中心附近地标作近似对齐。小路、岸线、隧道及立体交叉均有简化，画面不能作为导航依据。开启高德模式后，底图和路线分别由高德地图及路径规划服务提供。
+
+## 更新数据
+
+项目已经内置生成结果。日常开发和上线只需 Node.js。下面的 Python 步骤仅在手动更新数据时需要。
+
+1. 下载 [江苏省最新 PBF](https://download.geofabrik.de/asia/china/jiangsu-latest.osm.pbf)，存到项目目录外。原始快照记录的复制时间为 `2026-12-26T21:21:21Z`，序号 `887`，源文件 SHA-256 为 `02cc0d62911b564a99021ef347bc848c096fa3fe429feefaec474d3f64ac2373`。在线文件滚动更新，新快照的道路、站点和文件哈希可能有变化。
+2. 在项目根目录运行 [生成脚本](../scripts/build_map.py)。以下 PowerShell 示例假设下载文件保存在用户的 Downloads 目录，使用 Python 3.13。
+
+```powershell
+$venv = Join-Path $env:TEMP 'wwg-map-venv'
+py -3.13 -m venv $venv
+& "$venv/Scripts/python.exe" -m pip install osmium==4.4.0 shapely==2.1.2
+& "$venv/Scripts/python.exe" scripts/build_map.py "$HOME/Downloads/jiangsu-latest.osm.pbf"
+```
+
+3. 脚本从 PBF 组装面与道路，裁剪、简化并校验必要图层后写入 `src/data/map.json`。传入 `--output` 可先写入另一份文件。运行 `npm run dev`，检查预设四人局、不同缩放级别和地图上的标注，确认后提交更新的 JSON。
+
+## 文件格式
+
+各图层共用平面坐标。横轴向东，纵轴向南。原始经纬度转平面坐标为 `x = round((lng - 118.50) × 10000)`、`y = round((32.21 - lat) × 10000 / 0.848)`。
+
+| 字段 | 数据格式 |
+| --- | --- |
+| `block`、`campus`、`wood`、`park`、`water` | SVG 封闭路径，依次表示街区、校园和商业地块、林地、公园、水面。按奇偶规则填充 |
+| `river`、`stream`、`rail` | SVG 折线，依次表示河道、溪流、铁路 |
+| `local`、`third`、`second`、`main`、`exp`、`ramp` | SVG 折线，依次表示支路、次干道、干道、主干道、快速路、匝道 |
+| `roads` | 供标注避让使用的路名候选数组。每项为 `[名称, x, y, 旋转角度, 近似长度, 道路等级]` |
+| `metro` | 地铁站数组。每项为 `[站名, x, y]` |
+
+前端 [BaseMap.tsx](../src/components/BaseMap.tsx) 将本地数据解析为 Canvas Path2D。平移时复用预绘的边缘区域，缩放结束后按设备像素比重绘，无需在线瓦片服务。
