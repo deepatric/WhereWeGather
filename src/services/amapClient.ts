@@ -33,15 +33,17 @@ export function loadAMap(settings: Settings): Promise<any> {
         reject(error)
       } else resolve(host.AMap)
     }
-    host.onGatherMapReady = error => {
-      if (error || !host.AMap?.Map || !host.AMap?.plugin) finish(new Error('高德加载失败，请核对 JS API Key 与域名'))
+    host.onGatherMapReady = (error) => {
+      if (error || !host.AMap?.Map || !host.AMap?.plugin)
+        finish(new Error('高德加载失败，请核对 JS API Key 与域名'))
       else finish()
     }
     script.onerror = () => finish(new Error('无法连接高德地图，请检查网络与域名限制'))
     script.async = true
-    script.src = 'https://webapi.amap.com/maps?' + new URLSearchParams({ v: '2.0', key, callback: 'onGatherMapReady' })
+    script.src =
+      'https://webapi.amap.com/maps?' + new URLSearchParams({ v: '2.0', key, callback: 'onGatherMapReady' })
     document.head.appendChild(script)
-  }).catch(error => {
+  }).catch((error) => {
     pending = undefined
     throw error
   })
@@ -62,7 +64,10 @@ export async function service(name: string, options: Record<string, unknown>) {
           else reject(new Error('高德插件不可用'))
         })
       })
-      plugins.set(name, ready.finally(() => plugins.delete(name)))
+      plugins.set(
+        name,
+        ready.finally(() => plugins.delete(name)),
+      )
     }
     await plugins.get(name)
   }
@@ -93,17 +98,24 @@ export function request<T>(action: string, start: (done: Callback<T>) => void): 
   })
 }
 
-export type LocationValue = string | Point | {
-  getLng?: () => number
-  getLat?: () => number
-  lng?: number
-  lat?: number
-}
+export type LocationValue =
+  | string
+  | Point
+  | {
+      getLng?: () => number
+      getLat?: () => number
+      lng?: number
+      lat?: number
+    }
 
 export function pointOf(input?: LocationValue): Point | undefined {
   if (!input) return
-  const pair = typeof input === 'string' ? input.split(',') : Array.isArray(input) ? input
-    : [input.getLng?.() ?? input.lng, input.getLat?.() ?? input.lat]
+  const pair =
+    typeof input === 'string'
+      ? input.split(',')
+      : Array.isArray(input)
+        ? input
+        : [input.getLng?.() ?? input.lng, input.getLat?.() ?? input.lat]
   const [lng, lat] = pair.map(Number)
   if (Math.abs(lng) <= 180 && Math.abs(lat) <= 90 && (lng || lat)) return [lng, lat]
 }

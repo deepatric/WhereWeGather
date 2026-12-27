@@ -23,7 +23,7 @@ interface Trip {
 }
 
 function pathPoints(path?: Path): Point[] {
-  const values = typeof path === 'string' ? path.split(';') : path ?? []
+  const values = typeof path === 'string' ? path.split(';') : (path ?? [])
   return values.map(pointOf).filter((point): point is Point => Boolean(point))
 }
 
@@ -37,31 +37,38 @@ function normalize(trip?: Trip): Route {
     throw new NoData('缺少有效路线耗时或距离')
   const legs = trip.segments ?? trip.steps ?? trip.rides ?? []
   let path = pathPoints(trip.path)
-  if (!path.length) path = legs.flatMap(leg => pathPoints(leg.transit?.path ?? leg.path ?? leg.polyline))
-  const boarded = (trip.segments ?? []).filter(leg =>
-    leg.transit_mode !== 'WALK' && (leg.transit_mode || leg.transit?.lines?.length))
-  const lines = boarded.map(leg => leg.transit?.lines?.[0]?.name?.split(/[（(]/)[0])
+  if (!path.length) path = legs.flatMap((leg) => pathPoints(leg.transit?.path ?? leg.path ?? leg.polyline))
+  const boarded = (trip.segments ?? []).filter(
+    (leg) => leg.transit_mode !== 'WALK' && (leg.transit_mode || leg.transit?.lines?.length),
+  )
+  const lines = boarded
+    .map((leg) => leg.transit?.lines?.[0]?.name?.split(/[（(]/)[0])
     .filter((line): line is string => Boolean(line))
   return {
-    minutes: Math.ceil(seconds / 60), distance: Math.round(distance),
-    transfers: Math.max(0, boarded.length - 1), lines,
+    minutes: Math.ceil(seconds / 60),
+    distance: Math.round(distance),
+    transfers: Math.max(0, boarded.length - 1),
+    lines,
     path: path.length > 1 ? path : undefined,
   }
 }
 
 const routeServices = { transit: 'Transfer', driving: 'Driving', walking: 'Walking', riding: 'Riding' }
 const readyAt = new Map<Mode, number>()
-const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 // Stagger calls per plugin across simultaneous candidate and merchant searches.
 async function plan(mode: Mode, start: Point, end: Point, city: string) {
-  const plugin = await service(routeServices[mode],
-    mode === 'transit' ? { city, policy: 0, extensions: 'all' } : { extensions: 'all' })
+  const plugin = await service(
+    routeServices[mode],
+    mode === 'transit' ? { city, policy: 0, extensions: 'all' } : { extensions: 'all' },
+  )
   const slot = Math.max(Date.now(), readyAt.get(mode) ?? 0)
   readyAt.set(mode, slot + 230)
   if (slot > Date.now()) await wait(slot - Date.now())
-  const result = await request<{ plans?: Trip[], routes?: Trip[] }>('路线规划',
-    done => plugin.search(start, end, done))
+  const result = await request<{ plans?: Trip[]; routes?: Trip[] }>('路线规划', (done) =>
+    plugin.search(start, end, done),
+  )
   return normalize(result.plans?.[0] ?? result.routes?.[0])
 }
 
@@ -85,5 +92,5 @@ export async function route(mode: Mode, start: Point, end: Point, city: string):
 }
 
 export function getRoutes(members: Member[], hub: Hub, city: string): Promise<Route[]> {
-  return Promise.all(members.map(m => route(m.mode, m.origin.point, hub.point, city)))
+  return Promise.all(members.map((m) => route(m.mode, m.origin.point, hub.point, city)))
 }

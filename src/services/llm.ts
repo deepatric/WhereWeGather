@@ -21,10 +21,16 @@ const instructions = [
 function parseSentences(text: unknown): string[] {
   if (typeof text !== 'string') throw new Error('模型未返回解读')
   const output: unknown = JSON.parse(text.trim().replace(/^```(?:json)?\s*|\s*```$/gi, ''))
-  if (!Array.isArray(output) || output.length !== 3 || !output.every(line =>
-    typeof line === 'string' && line.trim() && line.length <= 90 && !/[<>\n]|https?:\/\//i.test(line)
-  )) throw new Error('解读格式异常')
-  return output.map(line => line.trim())
+  if (
+    !Array.isArray(output) ||
+    output.length !== 3 ||
+    !output.every(
+      (line) =>
+        typeof line === 'string' && line.trim() && line.length <= 90 && !/[<>\n]|https?:\/\//i.test(line),
+    )
+  )
+    throw new Error('解读格式异常')
+  return output.map((line) => line.trim())
 }
 
 // Provider failures propagate to the caller, which retains the local three-sentence explanation.
@@ -39,15 +45,23 @@ export async function generateExplanation(
   if (!key) throw new Error('尚未设置模型密钥')
   const defaults = llmDefaults[settings.provider]
   const model = settings.model.trim() || defaults.model
-  const url = new URL((settings.endpoint.trim() || defaults.endpoint).replace('{model}', encodeURIComponent(model)))
-  if (url.protocol !== 'https:' &&
-    !(url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))) {
+  const url = new URL(
+    (settings.endpoint.trim() || defaults.endpoint).replace('{model}', encodeURIComponent(model)),
+  )
+  if (
+    url.protocol !== 'https:' &&
+    !(url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))
+  ) {
     throw new Error('模型接口请使用 HTTPS 或本机地址')
   }
   // The model gets no names of people, origin addresses, coordinates or raw route traces.
   const input = JSON.stringify({
-    scene, meetingPoint: c.name, meanMinutes: Math.round(c.mean), maxMinutes: c.max,
-    gapMinutes: c.max - c.min, fairness: c.score,
+    scene,
+    meetingPoint: c.name,
+    meanMinutes: Math.round(c.mean),
+    maxMinutes: c.max,
+    gapMinutes: c.max - c.min,
+    fairness: c.score,
     routes: c.routes.map(({ minutes, transfers }, i) => ({ mode: members[i].mode, minutes, transfers })),
     places: venues.slice(0, 3).map(({ name, distance, price }) => ({ name, meters: distance, price })),
   })
@@ -55,28 +69,46 @@ export async function generateExplanation(
   const gemini = settings.provider === 'gemini'
   if (gemini) headers.set('x-goog-api-key', key)
   else headers.set('Authorization', 'Bearer ' + key)
-  const body = gemini ? {
-    systemInstruction: { parts: [{ text: instructions }] },
-    contents: [{ role: 'user', parts: [{ text: input }] }],
-    generationConfig: { responseMimeType: 'application/json', responseSchema: {
-      type: 'ARRAY', items: { type: 'STRING' }, minItems: 3, maxItems: 3,
-    } },
-  } : {
-    model,
-    messages: [{ role: 'system', content: instructions }, { role: 'user', content: input }],
-  }
+  const body = gemini
+    ? {
+        systemInstruction: { parts: [{ text: instructions }] },
+        contents: [{ role: 'user', parts: [{ text: input }] }],
+        generationConfig: {
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: 'ARRAY',
+            items: { type: 'STRING' },
+            minItems: 3,
+            maxItems: 3,
+          },
+        },
+      }
+    : {
+        model,
+        messages: [
+          { role: 'system', content: instructions },
+          { role: 'user', content: input },
+        ],
+      }
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), 12000)
   try {
     const response = await fetch(url, {
-      method: 'POST', headers, body: JSON.stringify(body), signal: controller.signal,
-      credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer',
+      method: 'POST',
+      headers,
+      body: JSON.stringify(body),
+      signal: controller.signal,
+      credentials: 'omit',
+      redirect: 'error',
+      referrerPolicy: 'no-referrer',
     })
     if (!response.ok) throw new Error('模型暂时不可用')
     const result = await response.json()
-    return parseSentences(gemini
-      ? result.candidates?.[0]?.content?.parts?.map((p: { text?: string }) => p.text).join('')
-      : result.choices?.[0]?.message?.content)
+    return parseSentences(
+      gemini
+        ? result.candidates?.[0]?.content?.parts?.map((p: { text?: string }) => p.text).join('')
+        : result.choices?.[0]?.message?.content,
+    )
   } finally {
     clearTimeout(timer)
   }

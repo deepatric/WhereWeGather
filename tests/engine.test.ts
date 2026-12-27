@@ -4,7 +4,8 @@ import { demoHubs, demoVenues, places, preset, stations } from '../src/data/demo
 import type { Mode, Route, Scene } from '../src/types'
 
 const hub = demoHubs[0]
-const routes = (...times: number[]): Route[] => times.map(minutes => ({ minutes, distance: 2000, transfers: 0 }))
+const routes = (...times: number[]): Route[] =>
+  times.map((minutes) => ({ minutes, distance: 2000, transfers: 0 }))
 
 describe('空间决策评分', () => {
   it('用总体标准差计算公平分，并且偏好不改变同一方案的分数', () => {
@@ -29,10 +30,12 @@ describe('空间决策评分', () => {
 
   it('同总耗时下惩罚换乘，热度较高的商圈在人气偏好下占优', () => {
     const times = routes(25, 25)
-    const transfers = times.map(r => ({ ...r, transfers: 2 }))
+    const transfers = times.map((r) => ({ ...r, transfers: 2 }))
     expect(evaluate(hub, transfers, 'fair').cost).toBeGreaterThan(evaluate(hub, times, 'fair').cost)
     expect(evaluate(hub, transfers, 'fast').score).toBeLessThan(evaluate(hub, times, 'fast').score)
-    expect(evaluate(hub, times, 'hot').cost).toBeLessThan(evaluate({ ...hub, popularity: 5 }, times, 'hot').cost)
+    expect(evaluate(hub, times, 'hot').cost).toBeLessThan(
+      evaluate({ ...hub, popularity: 5 }, times, 'hot').cost,
+    )
   })
 
   it('零路程及极端值不越界，未取得的通勤数据不当作零分钟', () => {
@@ -56,9 +59,16 @@ describe('演示沙盘', () => {
     expect(best.routes[3].transfers).toBe(1)
     expect(fast.candidates[0].name).toBe('大行宫')
     expect(fast.candidates[0].mean).toBeLessThan(best.mean)
-    const center = centroid(preset.map(m => m.origin.point))
-    const nearest = [...demoHubs].sort((a, b) => distanceMeters(center, a.point) - distanceMeters(center, b.point))
-    expect(fair.candidates.map(c => c.name).sort()).toEqual(nearest.slice(0, 4).map(c => c.name).sort())
+    const center = centroid(preset.map((m) => m.origin.point))
+    const nearest = [...demoHubs].sort(
+      (a, b) => distanceMeters(center, a.point) - distanceMeters(center, b.point),
+    )
+    expect(fair.candidates.map((c) => c.name).sort()).toEqual(
+      nearest
+        .slice(0, 4)
+        .map((c) => c.name)
+        .sort(),
+    )
   })
 
   it('各起点可达，路线首尾对应且长度不短于直线距离', () => {
@@ -79,7 +89,7 @@ describe('演示沙盘', () => {
     const modes: Mode[] = ['driving', 'riding', 'walking', 'transit']
     const members = modes.map((mode, i) => ({ ...preset[i], origin: preset[0].origin, mode }))
     const { candidates } = demoPlan(members, 'games', 'fast')
-    expect(candidates[0].routes.every(r => r.minutes === 0)).toBe(true)
+    expect(candidates[0].routes.every((r) => r.minutes === 0)).toBe(true)
     const candidate = candidates[1]
     expect(candidate.routes).toHaveLength(4)
     const [driving, riding, walking] = candidate.routes
@@ -98,8 +108,8 @@ describe('聚会场地与解读', () => {
       const candidate = demoPlan(preset, scene, 'fair').candidates[0]
       const venues = demoVenues(candidate, scene)
       expect(venues).toHaveLength(3)
-      expect(venues.filter(v => v.coupon)).toHaveLength(1)
-      expect(venues.every(v => distanceMeters(candidate.point, v.point) <= v.distance)).toBe(true)
+      expect(venues.filter((v) => v.coupon)).toHaveLength(1)
+      expect(venues.every((v) => distanceMeters(candidate.point, v.point) <= v.distance)).toBe(true)
       names.add(venues[0].name)
       const text = explain(candidate, preset, venues, scene)
       expect(text).toHaveLength(3)

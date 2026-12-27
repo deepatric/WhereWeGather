@@ -13,13 +13,21 @@ export interface ReportData {
 }
 
 const scenes: Record<Scene, string> = {
-  food: '干饭聚餐', coffee: '咖啡微醺', shopping: '逛街出片', games: '桌游 / 剧本杀', park: '公园散步',
+  food: '干饭聚餐',
+  coffee: '咖啡微醺',
+  shopping: '逛街出片',
+  games: '桌游 / 剧本杀',
+  park: '公园散步',
 }
 const modes: Record<Mode, string> = { transit: '公共交通', driving: '驾车', riding: '骑行', walking: '步行' }
 const entities: Record<string, string> = {
-  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  '&': '&amp;',
+  '<': '&lt;',
+  '>': '&gt;',
+  '"': '&quot;',
+  "'": '&#39;',
 }
-const escape = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, c => entities[c])
+const escape = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, (c) => entities[c])
 
 // GCJ-02 marker links work outside the app and contain neither API keys nor origins.
 export function navUrl(place: Place): string {
@@ -28,7 +36,10 @@ export function navUrl(place: Place): string {
     throw new Error('地点坐标无效')
   }
   const query = new URLSearchParams({
-    name: place.name, coordinate: 'gaode', src: 'WhereWeGather', callnative: '1',
+    name: place.name,
+    coordinate: 'gaode',
+    src: 'WhereWeGather',
+    callnative: '1',
   })
   return `https://uri.amap.com/marker?position=${x},${y}&${query}`
 }
@@ -53,14 +64,16 @@ function qr(place: Place): string {
 }
 
 function commute({ members, candidate: c }: ReportData): string {
-  const relative = (minutes: number) => Math.min(100, Math.max(0, minutes / Math.max(1, c.max) * 100)).toFixed(2)
-  return members.map((m, i) => {
-    const r = c.routes[i]
-    const color = /^#[0-9a-f]{6}$/i.test(m.color) ? m.color : '#6C46F8'
-    const delta = Number((r.minutes - c.mean).toFixed(2))
-    const mode = r.lines?.[0] === '全程步行' ? '步行' : modes[m.mode]
-    const change = mode === '公共交通' ? escape(r.transfers) + ' 次' : '—'
-    return `<tr style="--tone:${color}">
+  const relative = (minutes: number) =>
+    Math.min(100, Math.max(0, (minutes / Math.max(1, c.max)) * 100)).toFixed(2)
+  return members
+    .map((m, i) => {
+      const r = c.routes[i]
+      const color = /^#[0-9a-f]{6}$/i.test(m.color) ? m.color : '#6C46F8'
+      const delta = Number((r.minutes - c.mean).toFixed(2))
+      const mode = r.lines?.[0] === '全程步行' ? '步行' : modes[m.mode]
+      const change = mode === '公共交通' ? escape(r.transfers) + ' 次' : '—'
+      return `<tr style="--tone:${color}">
       <th scope="row"><div class="friend"><span class="face">${escape(m.emoji)}</span>
         <div>${escape(m.name)}<small>${escape(m.origin.name)}</small></div>
       </div></th>
@@ -72,14 +85,15 @@ function commute({ members, candidate: c }: ReportData): string {
       </div></td>
       <td class="delta"><span class="mobile">较均值 </span>${delta > 0 ? '+' : ''}${delta} 分</td>
     </tr>`
-  }).join('')
+    })
+    .join('')
 }
 
 function shortlist(venues: Venue[], live: boolean): string {
   if (!venues.length) return '<p class="empty">附近暂未找到匹配的场地，大家先在集合点碰头吧。</p>'
   const items = venues.slice(0, 3).map((v, i) => {
     const price = v.price == null ? '人均未知' : v.price === 0 ? '免费' : '人均 ¥' + escape(v.price)
-    const tags = v.tags.filter(tag => !/^步行\s*\d+/.test(tag)).slice(0, 2)
+    const tags = v.tags.filter((tag) => !/^步行\s*\d+/.test(tag)).slice(0, 2)
     return `<article>
       <div class="rank"><b>0${i + 1}</b>${v.rating ? '<span>★ ' + escape(v.rating) + '</span>' : ''}${price}</div>
       <h3>${escape(v.name)}</h3>
@@ -133,8 +147,11 @@ export function renderReport(data: ReportData): string {
     ${shortlist(venues, live)}
   </section>
   <footer><div><strong>扫码在高德查看集合点</strong>
-    <p>${live ? '通勤与步行时间为生成时的估算，请在出发前确认路线和场地营业状态。' :
-      '演示沙盘的路线、门店、榜单与优惠均为示例。门店坐标为模拟点，优惠不可核销。'}</p>
+    <p>${
+      live
+        ? '通勤与步行时间为生成时的估算，请在出发前确认路线和场地营业状态。'
+        : '演示沙盘的路线、门店、榜单与优惠均为示例。门店坐标为模拟点，优惠不可核销。'
+    }</p>
     <p>可离线查看本页，导航需要联网。转发前请确认伙伴们愿意分享出发地。</p>
   </div>${qr(c)}</footer>
 </main>

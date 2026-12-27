@@ -9,7 +9,10 @@ function fixture(): ReportData {
   const candidate = plan.candidates[0]
   const venues = demoVenues(candidate, plan.scene)
   return {
-    ...plan, candidate, venues, created: '2026 年 12 月 27 日 18:30',
+    ...plan,
+    candidate,
+    venues,
+    created: '2026 年 12 月 27 日 18:30',
     explanation: explain(candidate, members, venues, plan.scene),
   }
 }
@@ -39,7 +42,11 @@ describe('离线聚会方案书', () => {
   it('对所有不可信文本转义，CSS 颜色仅允许十六进制值', () => {
     const data = fixture()
     const bad = `"><script>throw 1</script><b a='&`
-    Object.assign(data.members[0], { name: bad, emoji: bad, color: 'red;background:url(https://bad.example)' })
+    Object.assign(data.members[0], {
+      name: bad,
+      emoji: bad,
+      color: 'red;background:url(https://bad.example)',
+    })
     Object.assign(data.venues[0], { name: bad, tags: [bad], coupon: bad })
     data.candidate.name = bad
     data.created = bad
@@ -56,7 +63,10 @@ describe('离线聚会方案书', () => {
   it('真实检索为空时保留集合点，不补造示例排名或优惠', () => {
     const data = fixture()
     const html = renderReport({
-      ...data, live: true, venues: [], explanation: explain(data.candidate, data.members, [], data.scene),
+      ...data,
+      live: true,
+      venues: [],
+      explanation: explain(data.candidate, data.members, [], data.scene),
     })
     expect(html).toContain('附近暂未找到')
     expect(html).not.toMatch(/扫街榜|示例券|演示沙盘|<article>/)

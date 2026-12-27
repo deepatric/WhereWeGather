@@ -8,14 +8,23 @@ import type { Scene } from '../src/types'
 
 const base = 'https://deepatric.github.io/WhereWeGather/'
 function sample(scene: Scene = 'food', count = 4): ReportData {
-  const people = [...preset, ...preset.slice(0, 2).map((m, i) => ({
-    ...m, id: String(i + 5), name: ['小西瓜', '海星'][i], origin: places[5 + i],
-  }))]
+  const people = [
+    ...preset,
+    ...preset.slice(0, 2).map((m, i) => ({
+      ...m,
+      id: String(i + 5),
+      name: ['小西瓜', '海星'][i],
+      origin: places[5 + i],
+    })),
+  ]
   const plan = demoPlan(structuredClone(people.slice(0, count)), scene, 'fair')
   const candidate = plan.candidates[0]
   const venues = demoVenues(candidate, scene)
   return {
-    ...plan, candidate, venues, created: '2026年12月27日 18:49',
+    ...plan,
+    candidate,
+    venues,
+    created: '2026年12月27日 18:49',
     explanation: explain(candidate, plan.members, venues, scene),
   }
 }
@@ -29,7 +38,9 @@ function decompress(hash: string) {
 }
 
 function compress(json: string) {
-  return '#plan=' + Buffer.from(deflateSync(new TextEncoder().encode(json), { level: 9 })).toString('base64url')
+  return (
+    '#plan=' + Buffer.from(deflateSync(new TextEncoder().encode(json), { level: 9 })).toString('base64url')
+  )
 }
 
 describe('分享链接', () => {
@@ -63,8 +74,8 @@ describe('分享链接', () => {
       expect(raw).not.toContain(m.origin.point.join(','))
     }
     const restored = readShare(url.hash)!
-    expect(restored.members.every(m => m.origin.point.join(',') === '0,0')).toBe(true)
-    expect(restored.candidate.routes.every(r => !r.path)).toBe(true)
+    expect(restored.members.every((m) => m.origin.point.join(',') === '0,0')).toBe(true)
+    expect(restored.candidate.routes.every((r) => !r.path)).toBe(true)
   })
 
   it('真实模式下不含示例福利，兼容全程步行与缺少店铺信息', () => {
@@ -75,7 +86,7 @@ describe('分享链接', () => {
     data.venues[0].rating = undefined
     const restored = readShare(getHash(data))!
     expect(restored.venues[0].price).toBeUndefined()
-    expect(restored.venues.every(v => v.coupon === undefined)).toBe(true)
+    expect(restored.venues.every((v) => v.coupon === undefined)).toBe(true)
     expect(restored.members[0].mode).toBe('walking')
     data.venues = []
     expect(readShare(getHash(data))?.venues).toEqual([])
@@ -86,9 +97,19 @@ describe('分享链接', () => {
     const json = decompress(hash)
     const tooLarge = compress(json + ' '.repeat(20_000))
     expect(tooLarge.length).toBeLessThan(4096)
-    for (const input of ['', 'plan=123', '#plan=', '#plan=+/=', '#plan=ABCD',
-      compress('{}'), compress('null'), hash.slice(0, -3), hash + 'AAAAAAAAA',
-      '#plan=' + 'A'.repeat(5000), tooLarge]) {
+    for (const input of [
+      '',
+      'plan=123',
+      '#plan=',
+      '#plan=+/=',
+      '#plan=ABCD',
+      compress('{}'),
+      compress('null'),
+      hash.slice(0, -3),
+      hash + 'AAAAAAAAA',
+      '#plan=' + 'A'.repeat(5000),
+      tooLarge,
+    ]) {
       expect(readShare(input)).toBeNull()
     }
   })
@@ -96,10 +117,23 @@ describe('分享链接', () => {
   it('逐层校验版本、枚举、数据类型、人数、颜色、坐标、换乘、距离与超长文本', () => {
     const json = decompress(getHash())
     const edits = [
-      [[0], 2], [[1], 'constructor'], [[2], '__proto__\0'], [[3], 'true'], [[4], {}],
-      [[5, 1], 181], [[5, 2], -91], [[6], []], [[6, 0, 2], '#abc;display:none'],
-      [[6, 0, 4], 'a'], [[6, 0, 5], -1], [[6, 1, 6], 0.5], [[7, 0, 3], 801],
-      [[7, 0, 4], -10], [[7, 1, 5], 6], [[7, 0, 6], [{}]], [[8, 0], 'x'.repeat(301)],
+      [[0], 2],
+      [[1], 'constructor'],
+      [[2], '__proto__\0'],
+      [[3], 'true'],
+      [[4], {}],
+      [[5, 1], 181],
+      [[5, 2], -91],
+      [[6], []],
+      [[6, 0, 2], '#abc;display:none'],
+      [[6, 0, 4], 'a'],
+      [[6, 0, 5], -1],
+      [[6, 1, 6], 0.5],
+      [[7, 0, 3], 801],
+      [[7, 0, 4], -10],
+      [[7, 1, 5], 6],
+      [[7, 0, 6], [{}]],
+      [[8, 0], 'x'.repeat(301)],
     ] as const
     for (const [path, newValue] of edits) {
       const value = JSON.parse(json)

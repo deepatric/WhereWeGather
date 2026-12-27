@@ -30,7 +30,7 @@ function amount(value: unknown, min: number, max: number, integral = false): num
 }
 
 function choice<T extends string>(value: unknown, choices: T[]): T {
-  const item = choices.find(item => item === value)
+  const item = choices.find((item) => item === value)
   check(item)
   return item
 }
@@ -51,35 +51,53 @@ function unpack(value: unknown): ReportData {
     check(typeof color === 'string' && /^#[a-f0-9]{6}$/i.test(color))
     check(mode === 'transit' || transfers === 0)
     routes.push({
-      distance: 0, minutes: amount(minutes, 0, 10080, true), transfers: amount(transfers, 0, 50, true),
+      distance: 0,
+      minutes: amount(minutes, 0, 10080, true),
+      transfers: amount(transfers, 0, 50, true),
     })
     return {
-      id: String(i + 1), name: label(nick, 32), emoji: label(emoji, 32), color,
-      mode: choice(mode, modes), origin: { name: label(origin, 180), point: [0, 0] },
+      id: String(i + 1),
+      name: label(nick, 32),
+      emoji: label(emoji, 32),
+      color,
+      mode: choice(mode, modes),
+      origin: { name: label(origin, 180), point: [0, 0] },
     }
   })
   // Never trust a supplied score or mean. Recompute from the validated rows.
   const candidate = evaluate({ name: label(name, 160), point: point(x, y), popularity: 0 }, routes, 'fair')
-  const venues: Venue[] = tuple(shops, 0, 3).map(shop => {
+  const venues: Venue[] = tuple(shops, 0, 3).map((shop) => {
     const [title, lng, lat, distance, price, rating, tags, coupon] = tuple(shop, 8)
     check(!live || coupon === null)
     return {
-      name: label(title, 160), point: point(lng, lat), distance: amount(distance, 0, 800, true),
+      name: label(title, 160),
+      point: point(lng, lat),
+      distance: amount(distance, 0, 800, true),
       price: price === null ? undefined : amount(price, 0, 1_000_000),
       rating: rating === null ? undefined : amount(rating, 0, 5),
-      tags: tuple(tags, 0, 2).map(tag => label(tag, 60)),
-      coupon: coupon === null ? undefined : label(coupon, 100), fit: 0, popularity: 0,
+      tags: tuple(tags, 0, 2).map((tag) => label(tag, 60)),
+      coupon: coupon === null ? undefined : label(coupon, 100),
+      fit: 0,
+      popularity: 0,
     }
   })
   return {
-    members, candidate, venues, scene: choice(scene, scenes), city: label(city, 64),
-    live, created: label(created, 80), explanation: tuple(summary, 3).map(s => label(s, 300)),
+    members,
+    candidate,
+    venues,
+    scene: choice(scene, scenes),
+    city: label(city, 64),
+    live,
+    created: label(created, 80),
+    explanation: tuple(summary, 3).map((s) => label(s, 300)),
   }
 }
 
 function encode(bytes: Uint8Array) {
   return btoa(String.fromCharCode(...deflateSync(bytes, { level: 9 })))
-    .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/, '')
 }
 
 export function shareUrl(data: ReportData, base: string): string {
@@ -87,15 +105,37 @@ export function shareUrl(data: ReportData, base: string): string {
   const people = members.map((member, i) => {
     const route = candidate.routes[i]
     return [
-      member.name, member.emoji, member.color, member.origin.name,
-      route.lines?.[0] === '全程步行' ? 'walking' : member.mode, route.minutes, route.transfers,
+      member.name,
+      member.emoji,
+      member.color,
+      member.origin.name,
+      route.lines?.[0] === '全程步行' ? 'walking' : member.mode,
+      route.minutes,
+      route.transfers,
     ]
   })
-  const shops = venues.slice(0, 3).map(v => [
-    v.name, ...v.point, v.distance, v.price ?? null, v.rating ?? null,
-    v.tags.filter(tag => !/^步行\s*\d+/.test(tag)).slice(0, 2), live ? null : v.coupon ?? null,
-  ])
-  const payload = [1, scene, city, live, created, [candidate.name, ...candidate.point], people, shops, explanation]
+  const shops = venues
+    .slice(0, 3)
+    .map((v) => [
+      v.name,
+      ...v.point,
+      v.distance,
+      v.price ?? null,
+      v.rating ?? null,
+      v.tags.filter((tag) => !/^步行\s*\d+/.test(tag)).slice(0, 2),
+      live ? null : (v.coupon ?? null),
+    ])
+  const payload = [
+    1,
+    scene,
+    city,
+    live,
+    created,
+    [candidate.name, ...candidate.point],
+    people,
+    shops,
+    explanation,
+  ]
   unpack(payload)
   const bytes = new TextEncoder().encode(JSON.stringify(payload))
   check(bytes.byteLength <= maxBytes)
@@ -112,7 +152,7 @@ export function readShare(hash: string): ReportData | null {
     const encoded = hash.slice(prefix.length)
     if (!/^[\w-]+$/.test(encoded)) return null
     const raw = atob(encoded.replace(/-/g, '+').replace(/_/g, '/'))
-    const packed = Uint8Array.from(raw, char => char.charCodeAt(0))
+    const packed = Uint8Array.from(raw, (char) => char.charCodeAt(0))
     // fflate truncates to a supplied buffer. Reserve a sentinel byte to detect overflow.
     const bytes = inflateSync(packed, { out: new Uint8Array(maxBytes + 1) })
     if (bytes.length > maxBytes || encode(bytes) !== encoded) return null
