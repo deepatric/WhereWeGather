@@ -113,6 +113,17 @@ function popularity({ poi, order }: Match) {
   return Math.round((getRating(poi) ?? 3.5) * 14 + Math.max(0, 30 - order * 1.5))
 }
 
+// AMap can return businesses with "商城" in their registered name for a shopping
+// center query. Only keep destinations suited to a public rendezvous.
+function meetingPlace({ name, poi }: Match) {
+  const type = typeof poi.type === 'string' ? poi.type : ''
+  if (/停车场|出入口|[A-Z0-9]号?口|卫生间|公交站|公司|营业部|管理处|写字楼/.test(name)) return false
+  if (/公司企业|商务写字楼|停车场|出入口|地铁站出入口/.test(type)) return false
+  return /地铁站|轨道交通|购物中心|综合商场|商场|百货|商业街|购物广场|商业广场|商业综合体|MALL/i.test(
+    name + ' ' + type,
+  )
+}
+
 export async function findHubs(members: Member[], city: string): Promise<Hub[]> {
   const center = centroid(members.map((m) => m.origin.point))
   const hubs: Hub[] = []
@@ -121,7 +132,7 @@ export async function findHubs(members: Member[], city: string): Promise<Hub[]> 
       await Promise.all(['地铁站', '购物中心'].map((keyword) => searchAround(keyword, center, city, radius)))
     )
       .flat()
-      .filter((p) => !/停车场|出入口|[A-Z0-9]号?口|卫生间|公交站/.test(p.name))
+      .filter(meetingPlace)
     const ranked = matches
       .map((m) => {
         const neighbors = matches.filter((p) => p !== m && distanceMeters(m.point, p.point) <= 800).length

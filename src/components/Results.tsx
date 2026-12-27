@@ -24,6 +24,10 @@ import { modes, scenes } from '../constants'
 import { Avatar } from './Avatar'
 import type { Candidate, Plan, Venue } from '../types'
 
+function shortName(name: string) {
+  return /[（(]地铁站[）)]$/.test(name) ? name.replace(/[（(]地铁站[）)]$/, '').split('·')[0] : name
+}
+
 const photos = {
   food: ['1563245372-f21724e3856d', '1666278172017-ad93e14c329d', '1544025162-d76694265947'],
   coffee: ['1514432324607-a09d9b4aefdd', '1543007630-9710e4a00a20', '1555507036-ab1f4038808a'],
@@ -98,8 +102,14 @@ export function Results(p: ResultProps) {
               <Crown size={17} fill="#FFCB34" color="#F4AC12" />
               {selected === 0 ? '最佳聚会点' : '备选聚会点'}
             </div>
-            <a className="destination" href={navUrl(c)} title="高德地图打开" target="_blank" rel="noreferrer">
-              <strong>{c.name}</strong>
+            <a
+              className="destination"
+              href={navUrl(c)}
+              title={'高德地图打开 ' + c.name}
+              target="_blank"
+              rel="noreferrer"
+            >
+              <strong>{shortName(c.name)}</strong>
               <ArrowUpRight size={19} />
             </a>
             <div className="location">
@@ -230,7 +240,7 @@ export function Candidates({
             ) : (
               <MapPin size={14} />
             )}
-            <b>{c.name}</b>
+            <b title={c.name}>{shortName(c.name)}</b>
           </span>
           <small>
             公平指数 <strong>{c.score}</strong>

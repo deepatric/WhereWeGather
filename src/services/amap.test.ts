@@ -115,6 +115,28 @@ describe('高德 JS API 2.0 回调适配', () => {
     expect(routes.every((r) => r.path?.length === 2)).toBe(true)
   })
 
+  it('过滤搜索返回的公司、办公楼和站口，保留商场与有冠名的地铁站', async () => {
+    const { findHubs } = await init({
+      PlaceSearch: class {
+        searchNearBy(_: string, [x, y]: Point, _radius: number, done: Done) {
+          const pois = [
+            ['某电子商城有限公司', '商场'],
+            ['购物中心管理部', '公司企业'],
+            ['商场写字楼', '商务写字楼'],
+            ['鼓楼地铁站1号口', '地铁站出入口'],
+            ['西安门·浦发银行(地铁站)', '交通设施服务;地铁站'],
+            ['万象天地', '购物服务;商场;购物中心'],
+            ['大行宫(地铁站)', '交通设施服务;地铁站'],
+          ].map(([name, type], i) => ({ name, type, location: [x + (i - 3) * 0.009, y] }))
+          done('complete', { poiList: { pois } })
+        }
+      },
+    })
+    const hubs = await findHubs(preset, '南京')
+    expect(hubs.map((h) => h.name).sort()).toEqual(
+      ['西安门·浦发银行(地铁站)', '万象天地', '大行宫(地铁站)'].sort(),
+    )
+  })
   it('筛选聚会候选，剔除步行超过 800 米的商户，保留缺失的人均和榜单字段', async () => {
     const { findHubs, nearby } = await init({
       PlaceSearch: class {
