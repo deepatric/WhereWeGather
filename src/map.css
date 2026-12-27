@@ -472,6 +472,24 @@
 :is(.expanded, .choosing) .attribution {
   left: 5px;
 }
+.liveDot {
+  position: relative;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  border: 2px solid white;
+  background: var(--dot-color);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--dot-color) 24%, transparent);
+}
+.liveDot > i {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  height: 2px;
+  transform-origin: 0 50%;
+  background: var(--dot-color);
+  pointer-events: none;
+}
 .liveOrigin,
 .livePin {
   border: 3px solid;
@@ -488,6 +506,11 @@
   color: #25283e;
 }
 .liveOrigin {
+  position: absolute;
+  width: max-content;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -130%);
   display: flex;
   align-items: center;
   gap: 4px;
@@ -503,7 +526,7 @@
 }
 @media (max-width: 960px) {
   .liveOrigin {
-    max-width: 118px;
+    max-width: 132px;
     font-size: 11px;
     gap: 2px;
     padding: 4px 6px;

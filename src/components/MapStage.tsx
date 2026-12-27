@@ -178,6 +178,67 @@ class MapGuard extends Component<{ children: ReactNode; onFailure: () => void }>
     return this.state.failed ? null : this.props.children
   }
 }
+type LiveLabel = { dot: HTMLElement; line: HTMLElement; label: HTMLElement }
+
+// Keep the geographic anchor fixed. Offset only its label and connect it back
+// to the dot even if several people start at the very same place.
+function arrangeLabels(host: HTMLElement, labels: LiveLabel[], full: boolean) {
+  const mobile = innerWidth <= 960
+  const frame = host.getBoundingClientRect()
+  const left =
+    mobile || full
+      ? frame.left
+      : (document.querySelector('.leftRail')?.getBoundingClientRect().right ?? frame.left)
+  const right = frame.right - (left - frame.left)
+  const used: DOMRect[] = []
+  const hub = host.querySelector('.livePin')?.getBoundingClientRect()
+  if (hub) used.push(hub)
+  const dots = labels.map(({ dot }) => dot.getBoundingClientRect())
+  labels.forEach(({ label, line }, i) => {
+    const dot = dots[i]
+    const x = dot.left + dot.width / 2,
+      y = dot.top + dot.height / 2
+    const w = label.offsetWidth,
+      h = label.offsetHeight
+    if (!w || x < left - 6 || x > right + 6 || y < frame.top || y > frame.bottom) return
+    let best = Infinity,
+      choice = new DOMRect()
+    for (const radius of [h / 2 + 12, 54, 78, 106, 142, 174]) {
+      for (let step = 0; step < 16; step++) {
+        const angle = (step * Math.PI) / 8
+        const a = bound(x + Math.sin(angle) * radius, left + 6 + w / 2, right - 6 - w / 2)
+        const b = bound(
+          y - Math.cos(angle) * radius,
+          frame.top + (mobile ? 52 : 74) + h / 2,
+          frame.bottom - (mobile ? 82 : 118) - h / 2,
+        )
+        const rect = new DOMRect(a - w / 2, b - h / 2, w, h)
+        const overlaps = (other: DOMRect) =>
+          rect.left < other.right + 6 &&
+          rect.right > other.left - 6 &&
+          rect.top < other.bottom + 6 &&
+          rect.bottom > other.top - 6
+        const score =
+          Math.hypot(a - x, b - y) +
+          used.filter(overlaps).length * 1000 +
+          dots.filter(overlaps).length * 250 +
+          step * 0.2
+        if (score < best) {
+          choice = rect
+          best = score
+        }
+      }
+    }
+    used.push(choice)
+    const dx = choice.left + w / 2 - x,
+      dy = choice.top + h / 2 - y
+    label.style.transform =
+      'translate(-50%,-50%) translate(' + Math.round(dx) + 'px,' + Math.round(dy) + 'px)'
+    line.style.width = Math.hypot(dx, dy) + 'px'
+    line.style.transform = 'rotate(' + Math.atan2(dy, dx) + 'rad)'
+  })
+}
+
 function LiveMap({
   p,
   c,
@@ -219,6 +280,7 @@ function LiveMap({
     const map = mapRef.current
     const draft = p.members !== p.plan.members || !p.plan.live
     const overlays: any[] = []
+    const labels: LiveLabel[] = []
     const bounds: Point[] = draft ? [] : [c.point]
     if (!draft) {
       const circle = new A.Circle({
@@ -277,7 +339,13 @@ function LiveMap({
         el.onclick = () => {
           if (!draft) actions.current.onDetails()
         }
-        overlays.push(new A.Marker({ position: m.origin.point, anchor: 'bottom-center', content: el }))
+        const dot = document.createElement('div')
+        dot.className = 'liveDot'
+        dot.style.setProperty('--dot-color', m.color)
+        const line = document.createElement('i')
+        dot.append(line, el)
+        labels.push({ dot, line, label: el })
+        overlays.push(new A.Marker({ position: m.origin.point, anchor: 'center', content: dot }))
         for (const path of r?.paths ?? []) {
           if (path.length < 2) continue
           for (const vertex of path) bounds.push(vertex)
@@ -335,10 +403,22 @@ function LiveMap({
       map.setZoomAndCenter(level, [(west + east) / 2, mid], false, draft ? 240 : 540)
     }
     const timer = window.setTimeout(resize, 30)
+    const place = () => {
+      if (ref.current?.isConnected)
+        arrangeLabels(ref.current, labels, !!(actions.current.full || actions.current.pick))
+    }
+    const settling = window.setTimeout(place, 650)
+    map.on('moveend', place)
+    map.on('zoomend', place)
+    map.on('complete', place)
     map.wwgFit = resize
     window.addEventListener('resize', resize)
     return () => {
       window.clearTimeout(timer)
+      window.clearTimeout(settling)
+      map.off?.('moveend', place)
+      map.off?.('zoomend', place)
+      map.off?.('complete', place)
       window.removeEventListener('resize', resize)
       map.remove(overlays)
     }

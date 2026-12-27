@@ -142,7 +142,10 @@ export async function route(mode: Mode, start: Point, end: Point, city: string):
       const walk = await plan('walking', start, end, city)
       return { ...walk, lines: ['全程步行'] }
     }
-    if (error instanceof Error && /QPS|TOO_FREQUENT|USER_VISIT_TOO_FAST/.test(error.message)) {
+    if (
+      error instanceof Error &&
+      /QPS|TOO_FREQUENT|USER_VISIT_TOO_FAST|网络与服务配额|路线规划超时/.test(error.message)
+    ) {
       await wait(1100)
       return plan(mode, start, end, city)
     }
