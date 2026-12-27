@@ -149,9 +149,14 @@ async function checkReport(frame, { hub, score, shops }) {
   await expect(frame.locator('tbody tr')).toHaveCount(4)
   await expect(frame.locator('tbody tr').first()).toContainText('南京博物院')
   await expect(frame.locator('tbody tr').first()).toContainText('小小测试员')
-  await expect(frame.locator('td.mode').first()).toHaveText('骑行')
-  await expect(frame.locator('td.mode').nth(1)).toHaveText('驾车')
-  await expect(frame.locator('td.mode').nth(2)).toHaveText('步行')
+  const directions = frame.locator('td.mode a')
+  await expect(directions).toHaveText(['骑行 ↗', '驾车 ↗', '步行 ↗', '公共交通 ↗'])
+  for (const [index, name] of ['ride', 'car', 'walk', 'bus'].entries()) {
+    const link = new URL(await directions.nth(index).getAttribute('href'))
+    assert.equal(link.origin + link.pathname, 'https://uri.amap.com/navigation')
+    assert.equal(link.searchParams.get('mode'), name)
+    assert.equal(link.searchParams.has('from'), false)
+  }
   await expect(frame.locator('article h3')).toHaveText(shops)
   await expect(frame.locator('a[href^="https://uri.amap.com/marker?position="]')).toHaveCount(4)
   await expect(frame.locator('script, link[rel="stylesheet"]')).toHaveCount(0)
