@@ -9,6 +9,20 @@
 .mapStage {
   background: #e9ecf0;
 }
+/* Raster tiles have their own DOM layer. Keep all overlay colours intact. */
+[data-segments] .amap-layer-tile {
+  /* A neutral base even if the browser can't resolve an SVG fragment. */
+  filter: saturate(0.18) contrast(0.38) brightness(1.42);
+}
+[data-roads='quiet'] .amap-layer-tile img {
+  filter: url('#wwg-quiet');
+}
+[data-roads='streets'] .amap-layer-tile {
+  filter: grayscale(1) contrast(0.58) brightness(1.23);
+}
+[data-roads='places'] .amap-layer-tile {
+  filter: saturate(0.2) contrast(0.84) brightness(1.07);
+}
 .walkCenter,
 .venueDot {
   pointer-events: auto;

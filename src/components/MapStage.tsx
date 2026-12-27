@@ -24,6 +24,8 @@ import {
   Map as RoadMap,
 } from 'lucide-react'
 import { BaseMap } from './BaseMap'
+import { RasterPalette } from './RasterPalette'
+import { fitMap } from '../engine/mapFit'
 import { Face, faceAsset } from './Avatar'
 import { modes } from '../constants'
 import { routeDrawing, routeInk, traces, type Trace } from './routeDrawing'
@@ -329,6 +331,7 @@ function LiveMap({
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const mapRef = useRef<any>()
+  const isRaster = () => !!ref.current?.querySelector('.amap-layer-tile')
   const A = p.sdk
   const actions = useRef(p)
   const paint = useRef<(active: number) => void>()
@@ -364,6 +367,8 @@ function LiveMap({
     const map = mapRef.current
     let current = ''
     function layers() {
+      const host = ref.current
+      if (!host) return
       const zoom = map.getZoom?.() ?? 12
       const mode = zoom >= 12.5 ? 'detail' : 'overview'
       onStreetMode(mode)
@@ -371,13 +376,19 @@ function LiveMap({
       // Keep the overview quiet, restore details when locating destinations.
       const features =
         p.pick || (roads && zoom >= 15.5) ? ['bg', 'road', 'point'] : roads ? ['bg', 'road'] : ['bg']
+      host.dataset.basemap = isRaster() ? 'raster' : 'vector'
+      host.dataset.roads = features.includes('point') ? 'places' : roads ? 'streets' : 'quiet'
       if (current === features.join()) return
       current = features.join()
       map.setFeatures?.(features)
     }
     layers()
+    map.on('complete', layers)
     map.on('zoomend', layers)
-    return () => map.off?.('zoomend', layers)
+    return () => {
+      map.off?.('complete', layers)
+      map.off?.('zoomend', layers)
+    }
   }, [A, streets, walking, p.pick, onStreetMode])
   useEffect(() => {
     const map = mapRef.current
@@ -492,6 +503,7 @@ function LiveMap({
     map.add(overlays)
     paint.current = highlight
     highlight(selectedRoute.current)
+    let integerFit = false
     const resize = () => {
       const box = ref.current
       if (!box?.clientWidth) return
@@ -507,30 +519,24 @@ function LiveMap({
         queuePlacement()
         return
       }
-      // Fit the complete traces within the uncovered part of the canvas.
-      // The SDK's overlay fit may include the portions behind both floating cards.
-      let west = 180,
-        east = -180,
-        north = -90,
-        south = 90
-      for (const [x, y] of bounds) {
-        west = Math.min(west, x)
-        east = Math.max(east, x)
-        north = Math.max(north, y)
-        south = Math.min(south, y)
-      }
-      const mid = (south + north) / 2
-      const width = Math.max(110, w - 2 * side - (mobile ? 127 : 150))
-      const height = Math.max(96, h - (mobile ? 180 : 245))
-      const cos = Math.cos((mid * Math.PI) / 180)
-      const scale = Math.min(width / (east - west), (height * cos) / (north - south))
-      const level = bound(Math.log2((scale * 360) / 256), 3, 15)
-      map.setZoomAndCenter(level, [(west + east) / 2, mid], false, draft ? 240 : 540)
+      // Raster tiles snap to whole zooms. Rounding up pushes the outermost
+      // member under a panel, especially on high-DPI displays.
+      integerFit = isRaster()
+      const { zoom, center } = fitMap(bounds, {
+        width: w,
+        height: h,
+        left: side,
+        right: side,
+        mobile,
+        integerZoom: integerFit,
+      })
+      map.setZoomAndCenter(zoom, center, integerFit, draft ? 240 : 540)
     }
     const timer = window.setTimeout(resize, 30)
     const place = () => {
       const host = ref.current
       if (!host?.isConnected) return
+      if (!walking && !integerFit && isRaster()) resize()
       highlight(selectedRoute.current)
       const rect = host.getBoundingClientRect()
       const pathSamples: Point[] = []
@@ -590,7 +596,19 @@ function LiveMap({
       window.removeEventListener('resize', afterResize)
       map.remove(overlays)
     }
-  }, [c, p.plan, p.members, p.full, p.pick, A, p.city, walking, reach, walking ? p.venues : null])
+  }, [
+    c,
+    p.plan.members,
+    p.plan.live,
+    p.members,
+    p.full,
+    p.pick,
+    A,
+    p.city,
+    walking,
+    reach,
+    walking ? p.venues : null,
+  ])
   const paths =
     walking || p.members !== p.plan.members || !p.plan.live ? [] : c.routes.flatMap((r) => r.paths || [])
   return (
@@ -783,6 +801,7 @@ export function MapStage(p: Props) {
       <div className="activeMap" ref={stage} />
       {isLive ? (
         <MapGuard onFailure={p.onFailure}>
+          <RasterPalette />
           <LiveMap
             p={p}
             c={c}
