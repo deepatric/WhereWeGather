@@ -10,17 +10,17 @@
   background: #e9ecf0;
 }
 /* Raster tiles have their own DOM layer. Keep all overlay colours intact. */
-[data-segments] .amap-layer-tile {
+[data-segments] .amap-layer-tile img {
   /* A neutral base even if the browser can't resolve an SVG fragment. */
   filter: saturate(0.18) contrast(0.38) brightness(1.42);
 }
 [data-roads='quiet'] .amap-layer-tile img {
   filter: url('#wwg-quiet');
 }
-[data-roads='streets'] .amap-layer-tile {
+[data-roads='streets'] .amap-layer-tile img {
   filter: grayscale(1) contrast(0.58) brightness(1.23);
 }
-[data-roads='places'] .amap-layer-tile {
+[data-roads='places'] .amap-layer-tile img {
   filter: saturate(0.2) contrast(0.84) brightness(1.07);
 }
 .walkCenter,
@@ -69,6 +69,24 @@
   font-weight: 600;
   padding: 4px 10px;
   white-space: nowrap;
+}
+.offMap {
+  z-index: 2;
+  padding: 7px 12px;
+  border-radius: 99px;
+  background: white;
+  box-shadow: 0 3px 15px #25275b1f;
+}
+.offMap b,
+.offMap svg {
+  color: var(--purple);
+}
+.offMap:active:not(:disabled) {
+  transform: translateX(-50%);
+}
+[data-moving] .liveDot > button,
+[data-moving] .liveDot > i {
+  visibility: hidden;
 }
 @media (max-width: 960px) {
   .mapNote {

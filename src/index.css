@@ -259,11 +259,10 @@ header button:hover {
   pointer-events: auto;
 }
 .card {
-  background: #fffffffa;
+  background: #fff;
   box-shadow: var(--shadow);
   border: 1px solid #fff;
   border-radius: 24px;
-  backdrop-filter: blur(20px);
 }
 .editor,
 .best,

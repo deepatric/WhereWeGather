@@ -36,7 +36,6 @@ import { route } from '../services/amapRoutes'
 import { preset } from '../data/demo'
 
 type View = { center: Point; scale: number }
-type StreetMode = 'overview' | 'detail'
 interface Props {
   plan: Plan
   members: Member[]
@@ -236,14 +235,27 @@ function arrangeLabels(host: HTMLElement, labels: LiveLabel[], full: boolean, ro
       used.push(item.getBoundingClientRect())
     })
   const dots = labels.map(({ dot }) => dot.getBoundingClientRect())
+  // Batch DOM reads before changes to label positions. Changing a leader's
+  // width invalidates layout, so never measure the next label inside that loop.
+  const sizes = labels.map(({ label }) => [label.offsetWidth, label.offsetHeight])
+  const top = frame.top + (mobile ? 52 : 74)
+  const bottom = frame.bottom - (mobile ? 82 : 118)
+  let outside = 0
+  let hubOutside = false
   const hub = dots[labels.findIndex(({ owner }) => owner === -1)]
-  labels.forEach(({ label, line }, i) => {
+  labels.forEach(({ label, line, owner, dot: marker }, i) => {
     const dot = dots[i]
     const x = dot.left + dot.width / 2,
       y = dot.top + dot.height / 2
-    const w = label.offsetWidth,
-      h = label.offsetHeight
-    if (!w || x < left - 6 || x > right + 6 || y < frame.top || y > frame.bottom) return
+    const [w, h] = sizes[i]
+    const clipped = x < left + 7 || x > right - 7 || y < frame.top + 9 || y > frame.bottom - 9
+    marker.style.visibility = clipped ? 'hidden' : ''
+    if (clipped) {
+      if (owner >= 0) outside++
+      else hubOutside = true
+      return
+    }
+    if (!w) return
     // Prefer labels on the same side of the hub as their origin. Otherwise
     // two nearby origins can get visually swapped by crossing leader lines.
     const outwardX = hub ? x - (hub.left + hub.width / 2) : 0
@@ -255,17 +267,15 @@ function arrangeLabels(host: HTMLElement, labels: LiveLabel[], full: boolean, ro
       for (let step = 0; step < 16; step++) {
         const angle = (step * Math.PI) / 8
         const a = bound(x + Math.sin(angle) * radius, left + gap + w / 2, right - gap - w / 2)
-        const b = bound(
-          y - Math.cos(angle) * radius,
-          frame.top + (mobile ? 52 : 74) + h / 2,
-          frame.bottom - (mobile ? 82 : 118) - h / 2,
-        )
+        const b = bound(y - Math.cos(angle) * radius, top + h / 2, bottom - h / 2)
         const rect = new DOMRect(a - w / 2, b - h / 2, w, h)
         const overlaps = (other: DOMRect) =>
           rect.left < other.right + gap &&
           rect.right > other.left - gap &&
           rect.top < other.bottom + gap &&
           rect.bottom > other.top - gap
+        if (used.some(overlaps) && best < 1000) continue
+        if (dots.some(overlaps) && best < 250) continue
         let crossings = 0
         for (const [px, py] of routes) {
           if (px > rect.left - 3 && px < rect.right + 3 && py > rect.top - 3 && py < rect.bottom + 3)
@@ -306,6 +316,7 @@ function arrangeLabels(host: HTMLElement, labels: LiveLabel[], full: boolean, ro
     line.style.width = Math.hypot(dx, dy) + 'px'
     line.style.transform = 'rotate(' + Math.atan2(dy, dx) + 'rad)'
   })
+  return outside ? outside + ' 位成员在视野外' : hubOutside ? '集合点在视野外' : ''
 }
 
 function LiveMap({
@@ -317,7 +328,6 @@ function LiveMap({
   active,
   toggle,
   streets,
-  onStreetMode,
 }: {
   p: Props
   c: Candidate
@@ -326,9 +336,9 @@ function LiveMap({
   walking: boolean
   active: number
   toggle: (owner: number) => void
-  streets: Record<StreetMode, boolean>
-  onStreetMode: (mode: StreetMode) => void
+  streets: boolean
 }) {
+  const [offMap, setOffMap] = useState('')
   const ref = useRef<HTMLDivElement>(null)
   const mapRef = useRef<any>()
   const isRaster = () => !!ref.current?.querySelector('.amap-layer-tile')
@@ -370,15 +380,13 @@ function LiveMap({
       const host = ref.current
       if (!host) return
       const zoom = map.getZoom?.() ?? 12
-      const mode = zoom >= 12.5 ? 'detail' : 'overview'
-      onStreetMode(mode)
-      const roads = walking || streets[mode]
+      const roads = walking || streets
       // Keep the overview quiet, restore details when locating destinations.
       const features =
         p.pick || (roads && zoom >= 15.5) ? ['bg', 'road', 'point'] : roads ? ['bg', 'road'] : ['bg']
       host.dataset.basemap = isRaster() ? 'raster' : 'vector'
-      host.dataset.roads = features.includes('point') ? 'places' : roads ? 'streets' : 'quiet'
       if (current === features.join()) return
+      host.dataset.roads = features.includes('point') ? 'places' : roads ? 'streets' : 'quiet'
       current = features.join()
       map.setFeatures?.(features)
     }
@@ -389,10 +397,11 @@ function LiveMap({
       map.off?.('complete', layers)
       map.off?.('zoomend', layers)
     }
-  }, [A, streets, walking, p.pick, onStreetMode])
+  }, [A, streets, walking, p.pick])
   useEffect(() => {
     const map = mapRef.current
     const draft = p.members !== p.plan.members || !p.plan.live
+    setOffMap('')
     const overlays: any[] = []
     const labels: LiveLabel[] = []
     const bounds: Point[] = draft ? [] : [c.point]
@@ -530,6 +539,7 @@ function LiveMap({
         mobile,
         integerZoom: integerFit,
       })
+      map.wwgDefaultZoom = zoom
       map.setZoomAndCenter(zoom, center, integerFit, draft ? 240 : 540)
     }
     const timer = window.setTimeout(resize, 30)
@@ -540,46 +550,80 @@ function LiveMap({
       highlight(selectedRoute.current)
       const rect = host.getBoundingClientRect()
       const pathSamples: Point[] = []
-      // Sample in screen space so a dense turn does not count more than a straight.
-      if (map.lngLatToContainer)
-        for (const trace of data) {
-          let last: Point | undefined
-          for (const pt of trace.points) {
-            const pixel = map.lngLatToContainer(pt)
-            if (!pixel) continue
-            const next: Point = [pixel.x + rect.left, pixel.y + rect.top]
-            if (last) {
-              const distance = Math.hypot(next[0] - last[0], next[1] - last[1])
-              if (distance < 5) continue
-              const steps = Math.min(40, Math.ceil(distance / 7))
-              for (let k = 1; k < steps; k++)
-                pathSamples.push([
-                  last[0] + ((next[0] - last[0]) * k) / steps,
-                  last[1] + ((next[1] - last[1]) * k) / steps,
-                ])
+      // In a north-up 2D map a single SDK projection anchors all cached
+      // Mercator coordinates. Limit label scoring to the current viewport.
+      const anchor = data.length && map.lngLatToContainer?.(c.point)
+      if (anchor && Number.isFinite(anchor.x) && Number.isFinite(anchor.y)) {
+        const scale = (256 * 2 ** map.getZoom()) / (2 * Math.PI)
+        const ox = anchor.x + rect.left - ((c.point[0] * Math.PI) / 180) * scale
+        const oy = anchor.y + rect.top + Math.asinh(Math.tan((c.point[1] * Math.PI) / 180)) * scale
+        outer: for (const path of drawing.projectedPaths()) {
+          let prev: Point | undefined
+          for (const [u, v] of path) {
+            const x = ox + u * scale,
+              y = oy + v * scale
+            const px = prev?.[0] ?? x,
+              py = prev?.[1] ?? y
+            if (prev && Math.abs(px - x) + Math.abs(py - y) < 6) continue
+            prev = [x, y]
+            if (
+              Math.max(x, px) < rect.left ||
+              Math.min(x, px) > rect.right ||
+              Math.max(y, py) < rect.top ||
+              Math.min(y, py) > rect.bottom
+            )
+              continue
+            const count = Math.max(1, Math.min(160, Math.ceil(Math.hypot(x - px, y - py) / 8)))
+            for (let k = 1; k <= count; k++) {
+              const sx = px + ((x - px) * k) / count,
+                sy = py + ((y - py) * k) / count
+              if (sx >= rect.left && sx <= rect.right && sy >= rect.top && sy <= rect.bottom)
+                pathSamples.push([sx, sy])
+              if (pathSamples.length >= 1600) break outer
             }
-            pathSamples.push(next)
-            last = next
           }
         }
-      arrangeLabels(host, labels, !!(actions.current.full || actions.current.pick), pathSamples)
+      }
+      delete host.dataset.moving
+      const outside = arrangeLabels(
+        host,
+        labels,
+        !!(actions.current.full || actions.current.pick),
+        pathSamples,
+      )
+      if (!walking && !draft && !actions.current.pick) setOffMap(outside)
     }
     // AMap may emit moveend before it positions the marker DOM. Measure in
     // the next frame, merging moveend, zoomend and complete from the same fit.
     let pendingFrame = 0
+    let settling = 0
+    let trailing = 0
+    const moving = () => {
+      if (ref.current) ref.current.dataset.moving = 'true'
+      window.clearTimeout(settling)
+      window.clearTimeout(trailing)
+      cancelAnimationFrame(pendingFrame)
+      pendingFrame = 0
+      settling = window.setTimeout(queuePlacement, 650)
+    }
     function queuePlacement() {
       if (pendingFrame) return
-      pendingFrame = requestAnimationFrame(() => {
-        pendingFrame = 0
-        place()
-      })
+      window.clearTimeout(trailing)
+      trailing = window.setTimeout(() => {
+        pendingFrame = requestAnimationFrame(() => {
+          pendingFrame = 0
+          place()
+        })
+      }, 48)
     }
-    let settling = window.setTimeout(queuePlacement, 680)
+    settling = window.setTimeout(queuePlacement, 680)
     const afterResize = () => {
       resize()
       window.clearTimeout(settling)
       settling = window.setTimeout(queuePlacement, 720)
     }
+    map.on('movestart', moving)
+    map.on('zoomstart', moving)
     map.on('moveend', queuePlacement)
     map.on('zoomend', queuePlacement)
     map.on('complete', queuePlacement)
@@ -588,8 +632,12 @@ function LiveMap({
     return () => {
       window.clearTimeout(timer)
       window.clearTimeout(settling)
+      window.clearTimeout(trailing)
+      if (ref.current) delete ref.current.dataset.moving
       cancelAnimationFrame(pendingFrame)
       paint.current = undefined
+      map.off?.('movestart', moving)
+      map.off?.('zoomstart', moving)
       map.off?.('moveend', queuePlacement)
       map.off?.('zoomend', queuePlacement)
       map.off?.('complete', queuePlacement)
@@ -612,12 +660,20 @@ function LiveMap({
   const paths =
     walking || p.members !== p.plan.members || !p.plan.live ? [] : c.routes.flatMap((r) => r.paths || [])
   return (
-    <div
-      className="absolute inset-0"
-      data-segments={paths.length}
-      data-route-points={paths.reduce((sum, path) => sum + path.length, 0)}
-      ref={ref}
-    />
+    <>
+      <div
+        className="absolute inset-0"
+        data-segments={paths.length}
+        data-route-points={paths.reduce((sum, path) => sum + path.length, 0)}
+        ref={ref}
+      />
+      {offMap && !walking && !p.pick && (
+        <button className="mapNote offMap" onClick={() => mapRef.current?.wwgFit?.()}>
+          <LocateFixed size={14} />
+          {offMap} <b>看全图</b>
+        </button>
+      )}
+    </>
   )
 }
 
@@ -633,8 +689,7 @@ export function MapStage(p: Props) {
   const draft = p.members !== plan.members || (!!p.sdk && !plan.live)
   const visible = draft ? p.members.filter((m) => m.origin.point[0] !== 0) : plan.members
   const walking = walkMode && !pick && !draft
-  const [streetMode, setStreetMode] = useState<StreetMode>('overview')
-  const [streets, showStreets] = useState({ overview: false, detail: true })
+  const [streets, showStreets] = useState(false)
   const [focused, setFocused] = useState<number>(-1)
   const active = draft || walking || pick || !visible[focused] ? -1 : focused
   const toggle = (id: number) => setFocused((current) => (id === current ? -1 : id))
@@ -792,10 +847,19 @@ export function MapStage(p: Props) {
     ? roads.map(({ owner, points }) => ({ owner, path: 'M' + points.join(' L') }))
     : coords.map((q, owner) => ({ owner, path: diagramPath(q, center) }))
   if (active >= 0) lines.sort((a, b) => Number(a.owner === active) - Number(b.owner === active))
-  const zoom = (by: number) =>
-    isLive
-      ? api.current?.setZoom(api.current.getZoom() + Math.sign(by - 1))
-      : fly(clamp({ ...view, scale: view.scale * by }))
+  const zoom = (by: number) => {
+    if (!isLive) return fly(clamp({ ...view, scale: view.scale * by }))
+    const map = api.current
+    if (!map) return
+    const current = map.getZoom(),
+      next = current + Math.sign(by - 1)
+    if (!draft && !walking && !pick) {
+      if (by > 1 && current <= map.wwgDefaultZoom + 0.05)
+        return map.setZoomAndCenter(next, c.point, false, 210)
+      if (by < 1 && current > map.wwgDefaultZoom && next <= map.wwgDefaultZoom + 0.05) return map.wwgFit()
+    }
+    map.setZoom(next)
+  }
   return (
     <div ref={parent} className={'mapStage ' + (pick ? 'picking' : '')}>
       <div className="activeMap" ref={stage} />
@@ -811,7 +875,6 @@ export function MapStage(p: Props) {
             active={active}
             toggle={toggle}
             streets={streets}
-            onStreetMode={setStreetMode}
           />
         </MapGuard>
       ) : (
@@ -1022,9 +1085,9 @@ export function MapStage(p: Props) {
               <i className="mapDivider" />
               <button
                 className="roadSwitch"
-                title={streets[streetMode] ? '隐藏道路和地点标注' : '显示道路'}
-                aria-pressed={streets[streetMode]}
-                onClick={() => showStreets({ ...streets, [streetMode]: !streets[streetMode] })}
+                title={streets ? '隐藏道路和地点标注' : '显示道路'}
+                aria-pressed={streets}
+                onClick={() => showStreets(!streets)}
               >
                 <RoadMap />
                 路网

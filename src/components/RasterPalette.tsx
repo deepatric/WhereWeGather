@@ -28,12 +28,11 @@ export function RasterPalette() {
             0 0 0 0 0
             0 0 0 1 0"
           />
-          <feGaussianBlur stdDeviation="0.85" edgeMode="duplicate" />
           <feColorMatrix
             values="
-            -.445 -.215 0 0 .940
-            -.162 -.052 0 0 .940
-            -.110 -.125 0 0 .958
+            -.153 -.074 0 0 .949
+            -.109 -.044 0 0 .953
+            -.094 -.056 0 0 .957
              0 0 0 0 1"
           />
         </filter>

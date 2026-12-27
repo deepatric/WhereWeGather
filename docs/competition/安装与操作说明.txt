@@ -1,0 +1,64 @@
+在哪聚 · Where We Gather
+2026 高德空间智能开发者大赛   |   形式 B   |   安装与操作说明
+
+在线体验   https://deepatric.github.io/WhereWeGather/
+固定演示   https://deepatric.github.io/WhereWeGather/?demo=1
+示例报告   https://deepatric.github.io/WhereWeGather/nanjing.html
+项目仓库   https://github.com/deepatric/WhereWeGather
+
+一、离线启动
+
+1. 完整解压 ZIP。Windows、macOS 或 Linux 均可运行。电脑需安装 Node.js，
+   建议使用 22.12 以上的 22.x 或 24.x 版本。可在 https://nodejs.org/ 获取。
+2. 在含有 start.mjs 和 app 文件夹的目录中打开终端，运行下列一条命令。
+
+   node start.mjs
+
+3. 保持终端打开，用新版 Edge、Chrome、Firefox 或 Safari 访问
+   http://127.0.0.1:4175/?demo=1 。如端口已占用，执行 node start.mjs 4190，
+   再打开终端显示的新网址。按 Ctrl+C 停止服务。
+
+app 文件夹已构建完毕，无需 npm 安装依赖、配置密钥或连接网络。
+请通过上述本机网址启动应用。直接双击 app/index.html 可能被浏览器拦截。
+如只想查看报告版式，可直接双击 app/nanjing.html。
+
+二、两分钟体验
+
+1. 默认四人从仙林大学城、鼓楼、河西、夫子庙出发。使用公平优先计算，
+   查看新街口的公平指数及「通勤明细」。改选「总耗时短」再算一次，
+   比较大行宫与新街口各自节省了谁的时间。
+2. 点「通勤路径」及地图上的成员卡片，单独查看这位朋友的路线。
+   点「全部」或按 Esc 恢复。点击候选地点可切换集合点。
+3. 编辑出发地或在地图上选点，增减成员至 2 至 6 人。分别选择公交、
+   驾车、骑行或步行，再点「开始计算」。手机可从「成员与偏好」进入编辑。
+4. 切换聚餐、咖啡等场景，查看「步行圈」中的场地。点编号查看详情。
+   「南京榜单」收录公开资料。「商业透视」展示筛选逻辑和转化测算，
+   演示优惠仅供体验，不可核销。
+5. 点「生成聚会方案书」，预览并下载单文件 HTML。用浏览器离线打开，
+   核对成员耗时、换乘及场地。点击高德导航链接时需联网。
+
+三、体验范围与隐私
+
+本机服务仅监听 127.0.0.1。沙盘使用内置南京示意地图、样例耗时、
+部分地铁轨迹和本地规则。步行圈为估算，实际出行请以实时导航为准。
+如需体验高德实时路线、手机访问或跨设备分享，请打开上方在线体验地址。
+在线能力受网络、服务授权和额度限制。微信、QQ 可转发在线分享链接，
+系统分享菜单及唤端能力取决于设备与浏览器。
+方案链接、二维码及 HTML 可能包含出发地与昵称，请征得成员同意后再分享。
+压缩包不包含服务密钥。自行部署可查阅 source/docs/deployment.md。
+
+四、开发者从源码构建（可选）
+
+source 是可独立运行的源码快照。安装 Node.js 后，在解压目录依次运行
+以下命令。首次安装依赖通常需要联网。如 PowerShell 限制运行 npm 脚本，
+可将命令中的 npm 换为 npm.cmd。
+
+   cd source
+   npm ci
+   npm test
+   npm run build
+   npm run dev -- --port 5179
+
+开发地址为 http://localhost:5179/ 。生产构建写入 source/dist，
+不会替换 ZIP 内预先构建的 app。测试、目录和部署细节见 source/README.md。
+第三方软件许可及地图、图片、表情等的来源见 THIRD-PARTY-NOTICES.txt。

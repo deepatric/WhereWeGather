@@ -4,6 +4,7 @@ dist
 .env*
 *.log
 .screens
+参赛材料/
 .wrangler
 .dev.vars*
 WhereWeGather-Demo.mp4
