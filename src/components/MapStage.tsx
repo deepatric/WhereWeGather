@@ -91,7 +91,7 @@ function GeoLabels({
       dot,
       line: dot.querySelector('i')!,
       label: dot.querySelector('button')!,
-      owner: i - 1,
+      owner: draft ? i : i - 1,
     }))
     const frame = host.current.getBoundingClientRect()
     arrangeLabels(
@@ -100,7 +100,7 @@ function GeoLabels({
       full,
       roads.map(([x, y]) => [x + frame.left, y + frame.top]),
     )
-  }, [coords, center, full, roads])
+  }, [coords, center, full, roads, draft])
   return (
     <div ref={host} className="geoLabels absolute inset-0">
       {!draft && (
@@ -224,6 +224,7 @@ function arrangeLabels(host: HTMLElement, labels: LiveLabel[], full: boolean, ro
       ? frame.left
       : (document.querySelector('.leftRail')?.getBoundingClientRect().right ?? frame.left)
   const right = frame.right - (left - frame.left)
+  const gap = !mobile && right - left < 440 ? 4 : 6
   const used: DOMRect[] = []
   for (const item of host.querySelectorAll('.venueDot')) used.push(item.getBoundingClientRect())
   host
@@ -233,6 +234,7 @@ function arrangeLabels(host: HTMLElement, labels: LiveLabel[], full: boolean, ro
       used.push(item.getBoundingClientRect())
     })
   const dots = labels.map(({ dot }) => dot.getBoundingClientRect())
+  const hub = dots[labels.findIndex(({ owner }) => owner === -1)]
   labels.forEach(({ label, line }, i) => {
     const dot = dots[i]
     const x = dot.left + dot.width / 2,
@@ -240,12 +242,17 @@ function arrangeLabels(host: HTMLElement, labels: LiveLabel[], full: boolean, ro
     const w = label.offsetWidth,
       h = label.offsetHeight
     if (!w || x < left - 6 || x > right + 6 || y < frame.top || y > frame.bottom) return
+    // Prefer labels on the same side of the hub as their origin. Otherwise
+    // two nearby origins can get visually swapped by crossing leader lines.
+    const outwardX = hub ? x - (hub.left + hub.width / 2) : 0
+    const outwardY = hub ? y - (hub.top + hub.height / 2) : 0
+    const distance = Math.max(1, Math.hypot(outwardX, outwardY))
     let best = Infinity,
       choice = new DOMRect()
     for (const radius of [h / 2 + 15, 54, 78, 106, 142, 174]) {
       for (let step = 0; step < 16; step++) {
         const angle = (step * Math.PI) / 8
-        const a = bound(x + Math.sin(angle) * radius, left + 6 + w / 2, right - 6 - w / 2)
+        const a = bound(x + Math.sin(angle) * radius, left + gap + w / 2, right - gap - w / 2)
         const b = bound(
           y - Math.cos(angle) * radius,
           frame.top + (mobile ? 52 : 74) + h / 2,
@@ -253,19 +260,33 @@ function arrangeLabels(host: HTMLElement, labels: LiveLabel[], full: boolean, ro
         )
         const rect = new DOMRect(a - w / 2, b - h / 2, w, h)
         const overlaps = (other: DOMRect) =>
-          rect.left < other.right + 6 &&
-          rect.right > other.left - 6 &&
-          rect.top < other.bottom + 6 &&
-          rect.bottom > other.top - 6
+          rect.left < other.right + gap &&
+          rect.right > other.left - gap &&
+          rect.top < other.bottom + gap &&
+          rect.bottom > other.top - gap
         let crossings = 0
         for (const [px, py] of routes) {
           if (px > rect.left - 3 && px < rect.right + 3 && py > rect.top - 3 && py < rect.bottom + 3)
             crossings++
           if (crossings === 8) break
         }
+        const length = Math.hypot(a - x, b - y)
+        const direction = ((a - x) * outwardX + (b - y) * outwardY) / (distance * Math.max(1, length))
+        // Keep long leaders from disappearing behind a previously placed card.
+        const hidden = used.some((box) => {
+          for (let t = 0.2; t < 1; t += 0.2) {
+            const px = x + (a - x) * t
+            const py = y + (b - y) * t
+            if (px > box.left && px < box.right && py > box.top && py < box.bottom) return true
+          }
+          return false
+        })
         const score =
-          Math.hypot(a - x, b - y) +
+          length +
+          Math.max(0, -direction) * 110 -
+          direction * 7 +
           crossings * 9 +
+          (hidden ? 100 : 0) +
           used.filter(overlaps).length * 1000 +
           dots.filter(overlaps).length * 250 +
           step * 0.2
